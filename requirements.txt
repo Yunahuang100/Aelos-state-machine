@@ -1,0 +1,9 @@
+# 本仓库在电脑上跑不需要任何第三方库（Python 3.9+ 标准库即可）。
+# 机器人上已预装，不要 pip install 覆盖版本。
+#
+# 如果要在自己电脑上跑真实的视觉调试，再单独装：
+#   opencv-python==4.5.*
+#   numpy
+#
+# 机器人侧（已装，仅备查）：
+#   ROS Noetic / aelos_smart_ros / ar_track_alvar

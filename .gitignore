@@ -221,3 +221,26 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ==== Aelos-S 项目专属 ====
+# Python
+*.py[cod]
+.venv/
+# 编辑器
+*.swp
+# 现场产出（体积大，别进仓库；视频放网盘，链接写进 docs/test_log.md）
+*.mp4
+*.avi
+*.mov
+*.bag
+img/raw/
+img/test_cases/*.png
+!img/test_cases/.gitkeep
+# 日志与临时文件
+*.bak
+*~
+.DS_Store
+Thumbs.db
+# 大文件：PPT / 视频 / 压缩包请不要提交，用网盘链接
+*.pptx
+*.zip
