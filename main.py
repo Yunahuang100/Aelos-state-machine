@@ -15,7 +15,7 @@ import sys
 import time
 
 from mission.fsm import FSM
-from mission.sim import FULL_MISSION, Clock, Sim
+from mission.sim import FULL_MISSION, FALL_AND_RESET, GRASP_RETRY_EXHAUST, Clock, Sim
 
 
 def run_demo():
@@ -32,7 +32,18 @@ def run_demo():
     print("转移次数：%d（自环也算，用来核对重试有没有失控）" % len(fsm.history))
     return 0
 
-
+def run_script(script, title):
+    clock = Clock()
+    fsm = FSM(now=clock)
+    sim = Sim(fsm, clock)
+    print("=" * 78)
+    print(title)
+    print("=" * 78)
+    sim.run(script)
+    print("-" * 78)
+    print("最终状态：S%d %s" % (fsm.state, fsm.state_name))
+    print("状态跳转：%s" % " -> ".join("S%d" % b for a, b in fsm.transitions() if a != -1))
+    return 0
 def run_check():
     from tools.check_table import main as check_main
 
@@ -95,10 +106,16 @@ def main(argv=None):
     parser.add_argument("--demo", action="store_true", help="离线跑一遍假任务")
     parser.add_argument("--check", action="store_true", help="转移表自检")
     parser.add_argument("--table", action="store_true", help="导出状态转移表")
+    parser.add_argument("--fall", action="store_true", help="离线演示：摔倒进 S9")
+    parser.add_argument("--fail", action="store_true", help="离线演示：抓取重试到顶进 S9")
     args = parser.parse_args(argv)
 
     if args.demo:
         return run_demo()
+    if args.fall:
+        return run_script(FALL_AND_RESET, "离线演示：摔倒 -> S9 -> 人工复位")
+    if args.fail:
+        return run_script(GRASP_RETRY_EXHAUST, "离线演示：抓取失败 -> retry 到顶 -> S9")
     if args.check:
         return run_check()
     if args.table:
