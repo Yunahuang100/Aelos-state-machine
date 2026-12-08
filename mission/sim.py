@@ -59,7 +59,7 @@ class Sim:
 #  三条脚本：全链路 / 摔倒进 S9 / 抓取重试到顶
 # =====================================================================
 
-# 正常全流程：S0→S1→S2→S4→S2→S5→S6→S7→S8
+# 正常全流程（往返转运）：S0→S1→S2→S4(抓A)→S2→S5(放A)→S4(转向B抓B)→S6→S7(放B+对接)→S8
 FULL_MISSION = [
     (1.0, {"tag": 0, "bat": 0.90}, 0),
     (1.0, {"tag": 0, "line_ok": False}, 1),
@@ -69,9 +69,11 @@ FULL_MISSION = [
     (1.0, {}, 4),
     (2.0, {"grasp_ok": True}, 4),
     (2.0, {"line_ok": True}, 2),
-    (2.0, {"tag": 2, "line_ok": True}, 2),
+    (2.0, {"tag": 2, "dist": 0.28, "line_ok": True}, 2),
     (1.0, {}, 5),
     (2.0, {"place_ok": True}, 5),
+    (1.0, {}, 4),
+    (2.0, {"grasp_ok": True}, 4),
     (2.0, {"line_ok": True}, 6),
     (1.5, {"tag": 3, "line_ok": True}, 6),
     (2.0, {"tag": 0, "dist": 0.28, "line_ok": True}, 6),
@@ -90,10 +92,10 @@ FALL_AND_RESET = [
     (1.0, {"reset": True}, 9),
 ]
 
-# 抓取一直失败：15s 一次自环，retry 到 3 → S9
+# 抓取一直失败：20s 一次自环，retry 到 3 → S9（S4 超时含抓B前转向接近，见 state_defs）
 GRASP_RETRY_EXHAUST = [
     (1.0, {"tag": 0, "bat": 0.90}, 0),
     (2.0, {"line_ok": True}, 1),
     (3.0, {"tag": 1, "dist": 0.30, "line_ok": True}, 2),
-    (70.0, {"tag": 1, "dist": 0.30}, 4),
+    (90.0, {"tag": 1, "dist": 0.30}, 4),
 ]

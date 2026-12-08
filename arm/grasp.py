@@ -27,14 +27,19 @@ ACTION_LIB = {
     "fold_arm": ("Stand", 1, None, "收臂站立（停机用）"),
 }
 
-# 抓取序列：S4 进入时按顺序执行
+# 抓取序列：S4 进入时按顺序执行（begin_grasp / place_a_then_grasp_b）
+# 注意：超时 TIMEOUT_S[S4]=15s 必须覆盖这三条动作的实测总耗时，否则动作没做完就 regrasp。
 GRASP_SEQ = ["grab_slow", "lift", "lift_up"]
 
-# 放置序列：S5 进入时按顺序执行
+# 放置序列：S5 进入时按顺序执行（begin_place）
 PLACE_SEQ = ["forward_1s", "put_down", "back_1s"]
 
-# 应急卸样：S7 载样且低电时执行（先卸后对，别拖着盒子对桩）
-UNLOAD_SEQ = ["put_down", "back_1s"]
+# 返程交付：S6→S7 进站时把回程样本B放到起点（deliver_at_start，空载时不执行）
+RETURN_SEQ = ["put_down", "back_1s"]
+
+# TODO(动作库)：S7 从「ID0 30cm」到「对接 5cm」还缺一段向前的接近动作。
+# 现在 realign 只有 back_1s（后退），对接前没有前进，真机上会停在 30cm 等超时。
+# 确认充电坞是「红外引导自动吸附」还是「需要继续前进」后，把接近动作补进 S7。
 
 
 def total_time(seq):

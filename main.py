@@ -97,7 +97,12 @@ def fsm_env(line_state, tag_state):
         tag=tag_state.tag_id if tag_state.stable else None,
         dist=tag_state.dist,
         yaw=tag_state.yaw,
-        # TODO：摔倒检测（IMU / 舵机负载）、电量、障碍（超声或视觉）接上来
+        # TODO（真机必须接，缺一项就少一条安全/任务分支）：
+        #   fall=摔倒检测（IMU / 舵机负载）
+        #   estop=急停按钮 / 堵转
+        #   bat=电量
+        #   obstacle=超声或视觉避障
+        # 不接的话 S9 只能靠超时和丢线触发，摔倒/障碍分支等于不存在。
     )
 
 

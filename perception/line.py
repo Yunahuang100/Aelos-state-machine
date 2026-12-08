@@ -10,6 +10,7 @@
 3. 有效像素少于阈值 → ok=False，由上层累加 line_age。
 """
 
+import time
 from dataclasses import dataclass
 from typing import Optional
 
@@ -32,14 +33,18 @@ class LineTracker:
         self._last_seen = None
 
     def update(self, frame=None, now: Optional[float] = None) -> LineState:
+        now = time.monotonic() if now is None else now
+
         if frame is None:
-            return LineState(ok=True, offset=0.0, age=0.0)
+            # 没有相机帧就是「看不到线」，不能默认 ok=True：那会让 S1 直接跳过出坞，
+            # 也会让 S2/S6 的丢线分支永远不触发。line_age 仍按上次见到线的时间累计。
+            return LineState(ok=False, offset=0.0, age=self._age(now))
 
         try:
             import cv2
             import numpy as np
         except ImportError:
-            # 电脑上没装 cv2：当成「一直看得到线」，流程照样能跑
+            # 电脑上没装 cv2：退化成「一直看得到线」，只用于离线跑通流程
             return LineState(ok=True, offset=0.0, age=0.0)
 
         h, w = frame.shape[:2]
@@ -48,10 +53,17 @@ class LineTracker:
         mask = cv2.inRange(hsv, np.array(self.hsv_low), np.array(self.hsv_high))
 
         if int(mask.sum()) // 255 < self.min_pixels:
-            return LineState(ok=False, offset=0.0, age=0.0)
+            return LineState(ok=False, offset=0.0, age=self._age(now))
 
+        self._last_seen = now
         cols = np.arange(w)
         weights = mask.sum(axis=0)
         center = float((cols * weights).sum() / max(weights.sum(), 1))
         offset = (center - w / 2.0) / (w / 2.0)
         return LineState(ok=True, offset=offset, age=0.0)
+
+    def _age(self, now: float) -> float:
+        """距上一次真正看到线的秒数；从没见过线返回 0，由 S1 的 t 超时兜底。"""
+        if self._last_seen is None:
+            return 0.0
+        return max(0.0, now - self._last_seen)

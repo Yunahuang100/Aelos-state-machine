@@ -65,7 +65,8 @@ MASK = {
     S4: {"TAG", "LOW_BAT", "OBSTACLE", "LINE_LOST", "LINE_OK", "PLACE_OK", "DOCK_OK", "DONE"},
     # 正在放：同理
     S5: {"TAG", "LOW_BAT", "OBSTACLE", "LINE_LOST", "LINE_OK", "GRASP_OK", "DOCK_OK", "DONE"},
-    # 正在对接：对准过程本身就在看码，TAG 不再产生转移；低电量不屏蔽（要先卸样）
+    # 正在对接：对准过程本身就在看码，TAG 不再产生转移。
+    # 低电量不屏蔽：对接充电本身就是补电；B 已在进 S7 前放完，不再有「先卸样」动作。
     S7: {"TAG", "OBSTACLE", "LINE_LOST", "LINE_OK", "GRASP_OK", "PLACE_OK", "DONE"},
     # 任务结束：题目要求不再响应任务信号，只认人工复位
     S8: set(ALL_EVENTS) - {"RESET"},
@@ -78,11 +79,11 @@ TIMEOUT_S = {
     S1: 8.0,
     S2: 120.0,
     S3: 3.0,
-    S4: 15.0,
-    S5: 10.0,
+    S4: 20.0,   # 含抓B前的「转向B + 靠近」+ GRASP_SEQ 实测总耗时 + 2 帧确认；实测后回填
+    S5: 10.0,   # 必须 ≥ PLACE_SEQ 实测总耗时 + 落点确认
     S6: 150.0,
     S7: 30.0,
-    S9: 30.0,  # 摔倒后原地等待 30s 再尝试起身
+    S9: 30.0,   # 摔倒后原地等待 30s 再尝试起身
 }
 
 # 失败重试上限；到顶必须去 S9 或降级状态，不许无限循环

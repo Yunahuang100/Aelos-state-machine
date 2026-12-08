@@ -14,6 +14,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from arm.grasp import ACTION_LIB  # noqa: E402
+from config import params as P  # noqa: E402
 from mission.actions import ACTIONS  # noqa: E402
 from mission.fsm import TABLE  # noqa: E402
 from mission.state_defs import (  # noqa: E402
@@ -23,6 +25,7 @@ from mission.state_defs import (  # noqa: E402
     PRIORITY,
     RETRY_LIMIT,
     S0,
+    S9,
     TERMINAL_STATES,
     TIMEOUT_S,
 )
@@ -112,6 +115,35 @@ def check(table=TABLE, mask=MASK):
                 problems.append(
                     "S%d/%s：retry 到顶的行写在自环之后，超时永远走不到 S9" % (s, ev)
                 )
+
+    # 规则 9：FALL / ESTOP 必须覆盖每个非终态，且都去 S9。
+    # 「全局安全转移」写到文档里只有 0 分，TABLE 里没有行就是不存在。
+    for s in ALL_STATES:
+        if s in TERMINAL_STATES:
+            continue
+        for ev in ("FALL", "ESTOP"):
+            hits = [r for r in table if r.state == s and r.event == ev]
+            if not hits:
+                problems.append("S%d 没有 %s 行（安全转移未覆盖）" % (s, ev))
+            elif not any(r.next == S9 for r in hits):
+                problems.append("S%d 的 %s 没有去 S9" % (s, ev))
+
+    # 规则 10：条件里引用的 TAG_STOP_DIST 键必须在 params.py 里真实存在。
+    # 之前 S2 用 ID2 却没配参数，等于「看到 ID2 无论多远都放」，靠这个规则拦住。
+    for r in table:
+        for key in re.findall(r'TAG_STOP_DIST\["([^"]+)"\]', _cond_src(r)):
+            if key not in P.TAG_STOP_DIST:
+                problems.append(
+                    "S%d/%s 引用了 TAG_STOP_DIST[%r]，但 config/params.py 没配" % (r.state, r.event, key)
+                )
+
+    # 规则 11：抓 B 前的转向参数必须合法，否则 S5→S4 会转错方向或原地不动。
+    if P.B_SIDE not in ("right", "left"):
+        problems.append("config/params.py 的 B_SIDE 必须是 'right' / 'left'，现在是 %r" % P.B_SIDE)
+    if P.B_TURN_STEPS <= 0:
+        problems.append("B_TURN_STEPS 必须为正（turn003 次数）")
+    if P.B_APPROACH_ACTION not in ACTION_LIB:
+        problems.append("B_APPROACH_ACTION=%r 不在 arm/grasp.py 的 ACTION_LIB 里" % P.B_APPROACH_ACTION)
 
     return problems
 
