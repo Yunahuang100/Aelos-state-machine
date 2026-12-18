@@ -58,6 +58,9 @@ def run_table():
 
 def run_real():
     """真机主循环骨架。把 TODO 换成你们实测出来的东西。"""
+    import rospy
+    rospy.init_node("aelos_fsm", anonymous=True)
+
     from arm import DryRunArm
 
     try:

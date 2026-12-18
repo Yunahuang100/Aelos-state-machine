@@ -1,0 +1,56 @@
+# -*- coding: utf-8 -*-
+"""真机动作端口：把语义动作名经 `action_receive` 服务发给主控板。
+
+只在机器人上 import（电脑上 import rospy 会失败，main.py 会自动退回 DryRunArm）。
+
+为什么要自己包一层：
+    官方 `leju/base_action.py` 里 `resp1 = val(...)` 之后**没有 return**，
+    动作超时/被拒时服务端返回 False，调用方一无所知 —— 现场表现就是
+    「代码跑了，机器人不动，也不报错」。这里拿返回值并打印出来。
+"""
+
+import rospy
+from aelos_smart_ros.srv import CMDcontrol
+
+
+def _resp_ok(resp):
+    """服务端 `return [True]/[False]`；字段名以 srv 定义为准，取第一个字段。"""
+    if resp is None:
+        return False
+    for field in getattr(resp, "__slots__", []):
+        try:
+            return bool(getattr(resp, field))
+        except Exception:
+            pass
+    return True
+
+
+class RosArm:
+    def __init__(self, service="action_receive", wait_time=20.0):
+        self.wait_time = wait_time
+        rospy.wait_for_service(service, timeout=10.0)
+        self._call = rospy.ServiceProxy(service, CMDcontrol)
+
+    def do(self, name, n=1):
+        """执行一个语义动作 n 次。返回 False = 至少有一次没被执行。"""
+        for i in range(n):
+            try:
+                resp = self._call(name, self.wait_time)
+            except Exception as exc:
+                print("[动作异常] %s（第 %d 次）：%r" % (name, i + 1, exc))
+                return False
+            if not _resp_ok(resp):
+                print("[动作未执行] %s（False：名字不在动作库 / 超时 / 队列忙）" % name)
+                return False
+        return True
+
+    def say(self, text):
+        from bridge.speech import Speaker
+        Speaker().say(text)
+
+
+if __name__ == "__main__":
+    # 单独自检：python3 -m arm.ros_arm  （机器人上）
+    rospy.init_node("arm_selftest", anonymous=True)
+    arm = RosArm()
+    print("挥手 ->", arm.do("挥手"))
