@@ -26,8 +26,8 @@ def _resp_ok(resp):
 
 
 class RosArm:
-    def __init__(self, service="action_receive", wait_time=20.0):
-        self.wait_time = wait_time
+    def __init__(self, service="action_receive", wait_time=20):
+        self.wait_time = int(wait_time)  # CMDcontrol.srv 的 wait_time 是 uint8，必须传整数
         rospy.wait_for_service(service, timeout=10.0)
         self._call = rospy.ServiceProxy(service, CMDcontrol)
 
