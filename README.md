@@ -66,11 +66,13 @@ aelos-moon-fsm/
 ├── config/params.py        ★ 现场标定参数
 ├── tools/
 │   ├── check_table.py      转移表自检（11 条规则）
-│   └── export_state_table.py  从代码导出 Markdown 表
+│   ├── export_state_table.py  从代码导出 Markdown 表
+│   └── render_state_diagram.py  用 Pillow 重画新方案主状态图 PNG
 ├── tests/                  不接机器人也能跑的用例
 └── docs/
     ├── state_table.md      自动导出的转移表（报告直接粘）
     ├── state_diagram.md    Mermaid 状态图（报告截图用）
+    ├── state_diagram_20261220.png  新方案主状态图（清晰版，报告可直接用）
     ├── state_diagram_mainflow.md  正文骨干图源码
     ├── architecture.md     分层与数据流
     ├── roles.md            分工与答辩题分配（需按 12/16 最新分工更新）

@@ -37,6 +37,9 @@
 3. 更新 `mission/sim.py` 的仿真脚本和 `tests/`，重写 S0–S9 新链路用例。
 4. 更新 `README.md`、`docs/state_diagram.md`、`docs/state_diagram_mainflow.md`、
    `docs/state_table.md`、`docs/roles.md`。
+   另用 Pillow 生成干净版主状态图 `docs/state_diagram_20261220.png`，
+   并复制到 `D:\AI文件\Aelos新方案状态图_20261220.png`；重画脚本为
+   `tools/render_state_diagram.py`。
 5. `main.py` 删除了 LineTracker；缺少 B 的 `perception/wall.py` 或 C 的四段序列时拒绝真机启动。
 
 ## 验证结果

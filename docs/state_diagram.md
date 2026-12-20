@@ -1,5 +1,13 @@
 # 状态转移图（S0–S9，新方案）
 
+## 新方案主状态图（PNG）
+
+![新方案状态图](state_diagram_20261220.png)
+
+> 由 `tools/render_state_diagram.py` 生成的干净版主干图；报告可直接嵌入。
+> 图中省略了 TICK 自环、超时重试自环和逐条 FALL/ESTOP；完整 46 条转移以
+> [state_table.md](state_table.md) 为准。下面保留 Mermaid 源码，方便在 GitHub 修改。
+
 > Mermaid 源码，GitHub 直接渲染；贴报告前用 mermaid.live 导出。
 > **图必须与 `mission/fsm.py` 的 TABLE 一致**；精确条件、动作名和每一条超时/重试行
 > 以自动生成的 [state_table.md](state_table.md) 为准。

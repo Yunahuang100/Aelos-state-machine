@@ -5,5 +5,8 @@
 #   opencv-python==4.5.*
 #   numpy
 #
+# 只有在电脑上重画报告状态图时才需要（不影响状态机/测试）：
+#   pillow
+#
 # 机器人侧（已装，仅备查）：
 #   ROS Noetic / aelos_smart_ros / ar_track_alvar
