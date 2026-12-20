@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
 """语义动作层：状态机说「抓」，这里决定「抓 = 调哪几个底层动作」。
-
-分工提示（队员 C 的主战场）：
     ACTION_LIB 里每一条都要有「底层动作名 / 次数 / 实测耗时」三列。
     实测耗时是 TABLE 里所有超时值的来源 —— 没测过就写 None，不许编。
 
@@ -10,25 +8,35 @@
 """
 
 # 语义名 -> (底层动作名, 默认次数, 实测耗时秒 or None, 备注)
+# 2026-12-19 真机 tryact 实测（无负载、单动作）：
+# GrabCube1 11.28 / LiftCube 2.44 / LiftCubeUp 2.41 / PutCubeDown 6.46 /
+# Stand 2.19 / FastForward1s 3.88 / FastForward3s 4.72 / Back1Run 6.32 /
+# turn003L 2.87 / turn003R 2.75 / BoxForward1s 4.11（秒）。
 ACTION_LIB = {
     # --- 行走（带箱 / 空载分开记，抱箱后步幅会变）---
-    "forward_1s": ("FastForward1s", 1, None, "空载直行 1s"),
-    "forward_3s": ("FastForward3s", 1, None, "空载直行 3s"),
-    "box_forward_1s": ("BoxForward1s", 1, None, "抱箱直行 1s"),
-    "turn_left_small": ("turn003L", 1, None, "左转约 3°"),
-    "turn_right_small": ("turn003R", 1, None, "右转约 3°"),
-    "back_1s": ("Back1Run", 1, None, "后退"),
+    "forward_1s": ("FastForward1s", 1, 3.88, "空载直行 1s · 2026-12-19实测"),
+    "forward_3s": ("FastForward3s", 1, 4.72, "空载直行 3s · 2026-12-19实测"),
+    "box_forward_1s": ("BoxForward1s", 1, 4.11, "抱箱直行 1s · 2026-12-19实测"),
+    "turn_left_small": ("turn003L", 1, 2.87, "左转约 3° · 2026-12-19实测"),
+    "turn_right_small": ("turn003R", 1, 2.75, "右转约 3° · 2026-12-19实测"),
+    "back_1s": ("Back1Run", 1, 6.32, "后退 · 2026-12-19实测"),
+    # --- 侧移：单步约 2.6~2.7cm（已测步幅，单步耗时待 C 标定）---
+    "box_side_left": ("Box_move_left", 1, None, "抱箱左移一步 · 步幅约2.6~2.7cm，耗时待测"),
+    "box_side_right": ("Box_move_right", 1, None, "抱箱右移一步 · 步幅约2.6~2.7cm，耗时待测"),
+    "side_left": ("move_left", 1, None, "空载左移一步 · 耗时待测"),
+    "side_right": ("move_right", 1, None, "空载右移一步 · 耗时待测"),
     # --- 抓取 / 放置 ---
     "grab": ("GrabCube", 1, None, "合爪"),
-    "grab_slow": ("GrabCube1", 1, None, "慢速合爪（防夹飞）"),
-    "lift": ("LiftCube", 1, None, "抬臂抱起"),
-    "lift_up": ("LiftCubeUp", 1, None, "抬到行进高度"),
-    "put_down": ("PutCubeDown", 1, None, "放下"),
-    "fold_arm": ("Stand", 1, None, "收臂站立（停机用）"),
+    "grab_slow": ("GrabCube1", 1, 11.28, "慢速合爪（防夹飞）· 2026-12-19实测"),
+    "lift": ("LiftCube", 1, 2.44, "抬臂抱起 · 2026-12-19实测"),
+    "lift_up": ("LiftCubeUp", 1, 2.41, "抬到行进高度 · 2026-12-19实测"),
+    "put_down": ("PutCubeDown", 1, 6.46, "放下 · 2026-12-19实测"),
+    "fold_arm": ("Stand", 1, 2.19, "收臂站立（停机用）· 2026-12-19实测"),
 }
 
 # 抓取序列：S4 进入时按顺序执行（begin_grasp / place_a_then_grasp_b）
-# 注意：超时 TIMEOUT_S[S4]=15s 必须覆盖这三条动作的实测总耗时，否则动作没做完就 regrasp。
+# 注意：S4 的超时 TIMEOUT_S[S4] 必须覆盖本序列的实测总耗时（当前 16.13s）
+# 以及进入 S4 时可能先执行的转向/靠近动作，否则动作没做完就 regrasp。
 GRASP_SEQ = ["grab_slow", "lift", "lift_up"]
 
 # 放置序列：S5 进入时按顺序执行（begin_place）
@@ -36,6 +44,34 @@ PLACE_SEQ = ["forward_1s", "put_down", "back_1s"]
 
 # 返程交付：S6→S7 进站时把回程样本B放到起点（deliver_at_start，空载时不执行）
 RETURN_SEQ = ["put_down", "back_1s"]
+
+# ---------------------------------------------------------------------------
+# 新方案（码导航 + 全程朝东 + ②④侧移 + 摆 A 取 B）待 C 标定的动作序列。
+# 这里先留空，A 的状态机只负责语义调用；空序列时 actions.py 会打印 TODO，不会瞎走到真机。
+# ---------------------------------------------------------------------------
+# S0→S1 启动后：从营内/充电坞出舱并走到 A 前；GRASP_SEQ 再单独执行。
+A_APPROACH_SEQ = []
+# S5→S4：A 放稳后转向/靠近 B；之后 GRASP_SEQ 单独执行。
+B_APPROACH_SEQ = []
+# S4→S6：中转区 180° 掉头。
+TURNAROUND_SEQ = []
+# S4→S6：返程直行 + 反向侧移，结束时机器人回到基地并面向 ID0。
+RETURN_ROUTE_SEQ = []
+
+
+def resolve_action(name):
+    """语义名 → (主控板底层动作名, 默认次数)。
+
+    主控板 Actionlib.lua 只认 CamelCase 动作名（如 GrabCube1）；
+    状态机/动作序列里写的是语义名（如 grab_slow）。以前 RosArm 直接发语义名，
+    真机上会「服务返回 False / 动作不存在」。这里统一转换。
+    未在 ACTION_LIB 里的名字视为底层动作名，原样返回。
+    """
+    if name in ACTION_LIB:
+        base, n, _cost, _note = ACTION_LIB[name]
+        return base, n
+    return name, 1
+
 
 # TODO(动作库)：S7 从「ID0 30cm」到「对接 5cm」还缺一段向前的接近动作。
 # 现在 realign 只有 back_1s（后退），对接前没有前进，真机上会停在 30cm 等超时。

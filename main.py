@@ -57,11 +57,17 @@ def run_table():
 
 
 def run_real():
-    """真机主循环骨架。把 TODO 换成你们实测出来的东西。"""
+    """真机主循环骨架。
+
+    新方案需要 B 的 perception/wall.py（WALL_NEAR/WALL_LOST）和 C 的四段动作序列。
+    缺任何一项时直接拒绝启动，避免拿着未标定的状态机去指挥真机。
+    """
     import rospy
     rospy.init_node("aelos_fsm", anonymous=True)
 
     from arm import DryRunArm
+    from arm.grasp import (A_APPROACH_SEQ, B_APPROACH_SEQ, RETURN_ROUTE_SEQ,
+                           TURNAROUND_SEQ)
 
     try:
         from arm.ros_arm import RosArm as Arm  # 只有机器人上才有这两个 import
@@ -71,41 +77,63 @@ def run_real():
         print("真机上按 arm/__init__.py 的说明把 RosArm 和 Camera 补上。")
         Arm, Camera = DryRunArm, None
 
-    from perception.line import LineTracker
     from perception.markers import MarkerReader
+
+    missing = []
+    try:
+        from perception.wall import WallDetector
+    except ImportError:
+        WallDetector = None
+        missing.append("B：perception/wall.py（WALL_NEAR / WALL_LOST）")
+    if not A_APPROACH_SEQ:
+        missing.append("C：arm/grasp.py 的 A_APPROACH_SEQ（出舱到 A 前）")
+    if not B_APPROACH_SEQ:
+        missing.append("C：arm/grasp.py 的 B_APPROACH_SEQ（放 A 后转向/靠近 B）")
+    if not TURNAROUND_SEQ or not RETURN_ROUTE_SEQ:
+        missing.append("C：arm/grasp.py 的 TURNAROUND_SEQ / RETURN_ROUTE_SEQ（掉头、返程侧移）")
+    if missing:
+        print("新方案真机主循环暂不启动：以下输入/动作尚未提交，")
+        print("直接跑会让状态机停在 S1/S2 或按空序列等待，不能当作联调成功。")
+        for item in missing:
+            print("  - " + item)
+        print("请先运行 python main.py --check / --demo；B、C 提交后再接真机。")
+        return 2
 
     arm = Arm()
     fsm = FSM(arm=arm)
-    line = LineTracker()
     marker = MarkerReader()
+    wall = WallDetector()
     cam = Camera() if Camera else None
 
-    print("进入主循环（Ctrl+C 退出）。上电后等待 ID0 即可自主启动。")
+    print("进入主循环（Ctrl+C 退出）。在营内等 ID0，确认后启动并出舱抓 A。")
     while True:
         frame = cam.read() if cam else None
-        ls = line.update(frame)
         ts = marker.update(cam.read_tag() if cam else None)
-
-        env = fsm_env(ls, ts)
+        ws = wall.update(frame) if wall else None
+        env = fsm_env(ts, ws)
         fsm.tick(env)
         time.sleep(0.1)  # 10Hz；动作本身是阻塞的，不要再额外长 sleep
 
 
-def fsm_env(line_state, tag_state):
+def fsm_env(tag_state, wall_state=None):
+    """把感知读数装成 Env。动作确认（grasp_ok/place_ok/dock_ok）仍需 B/C 接入。"""
     from mission.state_defs import Env
 
     return Env(
-        line_ok=line_state.ok,
-        line_age=line_state.age,
         tag=tag_state.tag_id if tag_state.stable else None,
         dist=tag_state.dist,
         yaw=tag_state.yaw,
+        # B 的 WallDetector 约定返回 .near / .lost 两个布尔量。
+        wall_near=bool(getattr(wall_state, "near", False)),
+        wall_lost=bool(getattr(wall_state, "lost", False)),
         # TODO（真机必须接，缺一项就少一条安全/任务分支）：
         #   fall=摔倒检测（IMU / 舵机负载）
         #   estop=急停按钮 / 堵转
         #   bat=电量
-        #   obstacle=超声或视觉避障
-        # 不接的话 S9 只能靠超时和丢线触发，摔倒/障碍分支等于不存在。
+        #   grasp_ok=B 的 A/B HSV 连续双帧确认
+        #   place_ok=B 的 A 落点确认
+        #   dock_ok=充电信号 / GPIO 读桩
+        # 这些值当前没有真实来源，不能填假数据；所以真机主循环还缺 B/C 两段实现。
     )
 
 

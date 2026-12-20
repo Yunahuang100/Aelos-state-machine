@@ -1,24 +1,46 @@
 # -*- coding: utf-8 -*-
 """语义动作实现：每个动作名对应 TABLE 里的一格 act。
 
+新方案（码导航 + 全程朝东 + ②④侧移 + 摆 A 取 B）：
+· S1 启动后出舱抓 A；S2 每个 tick 向东走一步；S3 每个 tick 侧移一步；
+· S5 放 A；S4 抓 B；S6 返航（C 的掉头/返程侧移序列）。
+
 约定：
 · 参数固定 (fsm, env)，返回值忽略。
 · 这里**不许改 fsm.state**（改了就是 if-else 面条，答辩必挂）。
 · 只许改 fsm.flags / fsm.loaded 这两个「状态机自己的记分牌」。
 · 每个函数都要能在没有机器人时跑（arm 为 None 时只打印），否则没法离线测试。
+· C 还没标定完的动作序列放在 arm/grasp.py 的 *_SEQ_* 占位；缺数据时只打印 TODO，不编造。
 """
 
-from arm.grasp import GRASP_SEQ, PLACE_SEQ, RETURN_SEQ
-from config import params as P
-from mission.state_defs import S6
+from arm.grasp import (
+    A_APPROACH_SEQ,
+    B_APPROACH_SEQ,
+    GRASP_SEQ,
+    PLACE_SEQ,
+    RETURN_ROUTE_SEQ,
+    RETURN_SEQ,
+    TURNAROUND_SEQ,
+)
 
 
 # ---------------------------------------------------------------- 通用小工具
 
 
 def _run(fsm, seq):
+    ok = True
     for name in seq:
-        fsm.do(name)
+        if fsm.do(name) is False:
+            ok = False
+    return ok
+
+
+def _run_optional(fsm, seq, label):
+    """C 的序列没填时明确打印 TODO，而不是假装做了动作。"""
+    if not seq:
+        print("    [TODO-C] %s 动作序列尚未标定（arm/grasp.py）" % label)
+        return False
+    return _run(fsm, seq)
 
 
 # ---------------------------------------------------------------- 播报
@@ -26,7 +48,7 @@ def _run(fsm, seq):
 
 def say_start(fsm, env):
     """S0→S1：题目要求「无人工按键」自主启动，这一句是评分点。"""
-    fsm.say("月面物资转运任务开始，正在出坞")
+    fsm.say("月面物资转运任务开始，正在出坞抓取样本A")
 
 
 def say_low_bat(fsm, env):
@@ -34,27 +56,9 @@ def say_low_bat(fsm, env):
     fsm.say("电量过低，保持在充电坞")
 
 
-def say_grasp_ok(fsm, env):
+def say_grasp_ok_a(fsm, env):
     fsm.loaded = True
-    if fsm.state == S6:  # 抓完去 S6 返航 = 返程抓B；去 S2 = 去程抓A
-        fsm.say("回程样本B抓取成功，开始返航")
-        # B 在中转舱旁，机器人转向后已偏离黑线：先退一步回线，再交给 S6 循迹。
-        # 退多少步要实测，这里用 back_1s 作保底。
-        fsm.do("back_1s")
-    else:
-        fsm.say("样本A抓取成功")
-
-
-def say_place_ok(fsm, env):
-    """旧版 S5→S6 的单物块入口，现已被 place_a_then_grasp_b 取代，保留给对照。"""
-    fsm.loaded = False
-    fsm.say("样本A已放入中转舱，准备换抓回程样本B")
-
-
-def say_gate(fsm, env):
-    """S6 识别到 ID3 返航门：只播报，不改载荷、不换状态。"""
-    fsm.flags["gate_said"] = True
-    fsm.say("已通过返航门")
+    fsm.say("样本A抓取成功，开始码导航")
 
 
 def say_dock_ok(fsm, env):
@@ -62,14 +66,6 @@ def say_dock_ok(fsm, env):
 
 
 # ---------------------------------------------------------------- 故障播报（进 S9 前）
-
-
-def say_out_fail(fsm, env):
-    fsm.say("出坞失败，未找到黑线，请人工复位")
-
-
-def say_lost_line(fsm, env):
-    fsm.say("多次丢线，任务中止，请人工复位")
 
 
 def say_timeout(fsm, env):
@@ -80,12 +76,16 @@ def say_grasp_fail(fsm, env):
     fsm.say("抓取失败，请人工检查样本")
 
 
+def say_place_fail(fsm, env):
+    fsm.say("样本A放置失败，请人工检查中转区")
+
+
+def say_side_fail(fsm, env):
+    fsm.say("侧移长时间未见到墙消失，已安全停机")
+
+
 def say_dock_fail(fsm, env):
     fsm.say("充电对接失败，请人工介入")
-
-
-def say_cannot_detour(fsm, env):
-    fsm.say("障碍无法绕行，已停机")
 
 
 # ---------------------------------------------------------------- 停机与复位
@@ -115,116 +115,104 @@ def reset_all(fsm, env):
     fsm.say("已复位，重新自检")
 
 
-# ---------------------------------------------------------------- 行进
+# ---------------------------------------------------------------- S1 出坞后抓 A
 
 
-def scan_once(fsm, env):
-    """S1：原地左右各扫 30°（turn003L/R 约 3°/次）。"""
-    fsm.do("turn_left_small", 10)
-    fsm.do("turn_right_small", 20)
-    fsm.do("turn_left_small", 10)
+def begin_grasp_a(fsm, env):
+    """S1 的 TICK：第一次先执行 C 的出舱/靠近 A 序列，然后每次尝试抓取。
 
-
-def search_line(fsm, env):
-    """S2/S6：丢线后原地小范围搜索一次，retry 由引擎自增。"""
-    fsm.do("turn_right_small", 5)
-    fsm.do("turn_left_small", 10)
-    fsm.do("forward_1s")
-
-
-def detour_3s(fsm, env):
-    """S3：3.0s 绕行动作。绕行次数用 flags 计数（跨状态的事件不能靠 per-state retry）。"""
-    fsm.flags["detour"] = fsm.flags.get("detour", 0) + 1
-    fsm.do("turn_right_small", 8)
-    fsm.do("forward_3s")
-
-
-def resume_track(fsm, env):
-    """绕行结束回到循迹状态。这里不需要额外动作，留空函数是为了表里可读。"""
-    return
-
-
-def turn_back(fsm, env):
-    """S2 低电提前返航：原地掉头。"""
-    fsm.say("电量不足，提前返航")
-    # TODO(动作库)：换成实测的 180° 掉头序列
-
-
-def stop_and_align(fsm, env):
-    """停车对准的语义占位。S2→S4/S5 已改为 begin_grasp / begin_place（进入就动作）。"""
-    return
-
-
-def realign(fsm, env):
-    """S7：后退一点重新对准，靠视觉闭环收敛，不靠固定步数。"""
-    fsm.do("back_1s")
-
-
-# ---------------------------------------------------------------- 抓取 / 放置
-
-
-def begin_grasp(fsm, env):
-    """S2→S4：进入抓取状态就执行第一次抓取。
-
-    不能只把 GRASP_SEQ 放在 regrasp 里 —— 那样第一次进 S4 什么都不做，
-    要白等 15s 超时才「抓第一次」，真机上等于每次抓取都晚 15 秒。
+    用户确认的顺序是「营内确认 ID0 并启动，出舱后再抓 A」；
+    因此 A 抓取放在 S1，不在 S0 里。靠近 A 只做一次，抓取失败重试时只重复合爪/抬臂。
     """
+    if not fsm.flags.get("a_approach_done"):
+        _run_optional(fsm, A_APPROACH_SEQ, "出舱到A前")
+        fsm.flags["a_approach_done"] = True
     _run(fsm, GRASP_SEQ)
 
 
-def begin_place(fsm, env):
-    """S2→S5：进入放置状态就执行第一次放置（同理，不能等 10s 超时后的 replace）。"""
+# ---------------------------------------------------------------- S2 去程导航
+
+
+def nav_forward_step(fsm, env):
+    """S2 的 TICK：朝东走一步。抱 A 时用带箱动作，空载用空载动作。"""
+    action = "box_forward_1s" if fsm.loaded else "forward_1s"
+    fsm.do(action)
+
+
+def begin_side_out(fsm, env):
+    """S2→S3：记录第几次侧移和方向。② 北移=左，④ 南移=右。"""
+    index = fsm.flags.get("out_sides", 0)
+    fsm.flags["side_dir"] = "left" if index == 0 else "right"
+    fsm.flags["side_index"] = index
+
+
+def side_shift_step(fsm, env):
+    """S3 的 TICK：侧移一步；方向和是否带箱由 flags/loaded 决定。"""
+    direction = fsm.flags.get("side_dir", "left")
+    if fsm.loaded:
+        action = "box_side_left" if direction == "left" else "box_side_right"
+    else:
+        action = "side_left" if direction == "left" else "side_right"
+    fsm.do(action)
+
+
+def end_side_out(fsm, env):
+    """S3→S2：墙离开视野，记一次侧移完成。"""
+    fsm.flags["out_sides"] = fsm.flags.get("out_sides", 0) + 1
+
+
+# ---------------------------------------------------------------- S5 放 A / S4 抓 B
+
+
+def begin_place_a(fsm, env):
+    """S2→S5：进入放置状态就执行第一次放置（不能等 25s 超时后才动作）。"""
     _run(fsm, PLACE_SEQ)
 
 
-def _approach_b(fsm):
-    """A 放进了中转舱，B 在舱旁：先转向 B 再靠近，最后才合爪。
+def turn_to_b_and_grasp(fsm, env):
+    """S5→S4：A 已放稳，清载荷 → 转向/靠近 B → 抓 B。
 
-    方向与步数在 config/params.py 的 B_SIDE / B_TURN_STEPS 里标定；
-    机器人放完 A 时面朝中转舱，不转身直接抓，抓的是空气。
-    """
-    turn = "turn_right_small" if P.B_SIDE == "right" else "turn_left_small"
-    fsm.do(turn, P.B_TURN_STEPS)
-    fsm.do(P.B_APPROACH_ACTION)
-
-
-def place_a_then_grasp_b(fsm, env):
-    """S5→S4：A 已放稳，清载荷 → 转向舱旁的 B → 靠近 → 抓 B。
-
-    这是 S5→S4 这条转移的进入动作。若只写 say_place_ok，进 S4 后仍然不抓，
-    要等 S4 超时才 regrasp —— 和 begin_grasp 是同一个坑。
+    B 在新场地的 A 放点正北；具体转向动作、角度、靠近距离由 C 的 B_APPROACH_SEQ 标定。
     """
     fsm.loaded = False
-    fsm.say("样本A已放入中转舱，转向旁边的样本B")
-    _approach_b(fsm)
+    fsm.say("样本A已放入中转区，转向旁边的样本B")
+    _run_optional(fsm, B_APPROACH_SEQ, "转向/靠近B")
     _run(fsm, GRASP_SEQ)
 
 
-def regrasp(fsm, env):
-    """S4：同一个目标第一次没确认时，超时后重抓。retry 上限由 TABLE 管。
-
-    注意区分两件事：
-    · 放完 A 去抓 B 是**空手**，`put_down` 已经把 A 放下并松开，不需要「松爪」；
-    · 这里说的重抓，是抓 A 或抓 B 第一次**已经夹住但视觉没确认**（反光/遮挡）时，
-      20s 后对同一个目标再合一次爪。若爪子还夹着东西，重复合爪/抬臂可能夹坏、
-      堵转或甩飞，理想流程是「先张开爪子 → 再抓」。
-      但动作库目前没有单独的「张开」动作，`put_down` 会把物体放到地上、位置变了，
-      不能代替，所以先用 3 次上限保底；等 C 确认 226 条动作库里有 Open/Release 再补。
-    """
+def regrasp_b(fsm, env):
+    """S4 超时重抓 B；此时已经在 B 前，只重复抓取序列。"""
     _run(fsm, GRASP_SEQ)
 
 
-def replace(fsm, env):
-    """S5：超时后微调再放。"""
+def grasp_b_return(fsm, env):
+    """S4→S6：B 已夹紧 → 记录载荷 → 按 C 的返程序列掉头/侧移/回基地。"""
+    fsm.loaded = True
+    fsm.say("样本B抓取成功，准备掉头返航")
+    _run_optional(fsm, TURNAROUND_SEQ, "中转区180°掉头")
+    _run_optional(fsm, RETURN_ROUTE_SEQ, "返程直行+反向侧移")
+
+
+def replace_a(fsm, env):
+    """S5 超时重试：重新微调后放置这一次的 A。C 的落点确认规则接入后调整。"""
     fsm.do("put_down")
     fsm.do("forward_1s")
 
 
-def deliver_at_start(fsm, env):
-    """S6→S7：有载先把回程样本B放下再对准；空载（低电提前返航）直接对准。
+# ---------------------------------------------------------------- S6 / S7
 
-    这里必须看 fsm.loaded：低电返航时手上没有 B，旧版无条件 put_down +
-    播报「B 已放到起点」是空放加谎报，评委一看就知道流程没走通。
+
+def turn_back(fsm, env):
+    """S2 低电且未载样时提前返航。当前分支在新流程中不可达，保留给后续低电策略。"""
+    fsm.say("电量不足，提前返航")
+    _run_optional(fsm, TURNAROUND_SEQ, "提前返航掉头")
+    _run_optional(fsm, RETURN_ROUTE_SEQ, "提前返航路线")
+
+
+def deliver_at_start(fsm, env):
+    """S6→S7：有载先把回程样本B放下再对准；空载直接对准。
+
+    必须看 fsm.loaded：不能空放，也不能播报「B 已放到起点」。
     """
     if fsm.loaded:
         fsm.loaded = False
@@ -234,13 +222,9 @@ def deliver_at_start(fsm, env):
         fsm.say("空载返航，直接对接充电坞")
 
 
-def say_place_fail(fsm, env):
-    fsm.say("样本A放置失败，请人工检查中转舱")
-
-
-def reset_retry(fsm, env):
-    """S1→S2：重试计数由引擎在跨状态时自动归零，这里只是占位，方便读表。"""
-    return
+def realign(fsm, env):
+    """S7：后退一点重新对准，靠视觉闭环收敛。"""
+    fsm.do("back_1s")
 
 
 ACTIONS = {

@@ -4,14 +4,33 @@
 
 ## 小组成员
 
-| 成员 | GitHub |
-|---|---|
-| 黄优 | |
-| 王俊杰 | |
-| 单兰俊秋 | |
+| 成员 | 分工 | GitHub |
+|---|---|---|
+| 黄优（A） | 状态机与系统集成、仓库管理 | `Yunahuang100` |
+| 单兰俊秋（B） | 视觉感知与场地标定 | `flyfish-byte` |
+| 王俊杰（C） | 动作执行、真机联调与交付 | `koujiang` |
 
 > 评分结构：状态图 30 + 转移条件 20 + 计时重试异常 10 + 代码 20 + 报告与协作 20。
-> **80 分在「想清楚、写清楚」，只有 20 分在「代码跑起来」。**
+
+## 当前方案（2026-12-20）
+
+**码导航 + 全程朝东 + ②④侧移过弯 + 摆 A 取 B。不再使用黑线循迹。**
+
+```text
+S0 识别 ID0、启动 → S1 出舱抓 A → S2 去程（直行 + 看墙）
+                   ↕ WALL_NEAR / WALL_LOST
+                  S3 侧移过弯
+S2 看到 ID2 → S5 放 A → S4 抓 B → S6 掉头返航 → S7 对接 → S8
+异常/急停/摔倒 → S9
+```
+
+- 去程和侧移过程中机器人始终朝东；A 在基地，B 在中转区。
+- 只使用两个码：**ID0（基地/返程）**、**ID2（中转区）**；ID9 在全程朝东方案中看不到，不用。
+- **S1 抓 A 的顺序**：在营内确认 ID0 并启动，出舱后再抓 A。
+- **S2/S3 不写死侧移步数**：S2 每个 `TICK` 向东走一步；`WALL_NEAR` 进入 S3，S3 每个 `TICK` 侧移一步，`WALL_LOST` 回 S2。
+- **S4 抓 B、S5 放 A**：S2 看到 ID2 后先放 A，再转向 B 抓取。
+- **S6 返航**：C 的掉头/返程侧移动作序列完成后，等 ID0，放 B、对接。
+- S3 仍承担新方案里的“绕墙”职责；旧的障碍绕行/丢线搜索状态已被替换。
 
 ## 30 秒上手（不需要机器人）
 
@@ -19,29 +38,32 @@
 python main.py --demo     # 跑一遍完整的假任务：S0 → S8，打印每一次转移
 python main.py --check    # 转移表自检：孤立状态 / 非法出口 / 被屏蔽却写了行 / 安全转移漏覆盖……
 python main.py --table    # 从代码导出报告用的转移表到 docs/state_table.md
-python -m unittest discover -s tests -v   # 22 个离线用例（含双物块回归）
+python -m unittest discover -s tests -v   # 22 个离线用例
 ```
 
-三条命令都能跑通，说明你本地环境没问题，也说明**状态机与机器人是解耦的**。
+新方案状态机逻辑（事件、优先级、转移表、TICK 超时、侧移重试）已经可以在电脑上验证。
+**真机主循环暂不启动**：当前仓库还缺 B 的 `perception/wall.py` 和 C 的四段动作序列
+（`A_APPROACH_SEQ`、`B_APPROACH_SEQ`、`TURNAROUND_SEQ`、`RETURN_ROUTE_SEQ`）；
+`main.py` 会列出缺失项并拒绝启动，避免用未标定动作指挥真机。
 
 ## 目录
 
-```
+```text
 aelos-moon-fsm/
-├── main.py                 入口：--demo / --check / --table / 真机主循环
+├── main.py                 入口：--demo / --check / --table / 真机主循环（有缺项保护）
 ├── mission/
 │   ├── state_defs.py       ★ 定义层：状态 / 事件 / 优先级 / 屏蔽矩阵 / 超时 / Env
 │   ├── fsm.py              ★ 逻辑层：TABLE 唯一事实源 + 引擎（一次 tick 只走一条）
-│   ├── actions.py          封装层：语义动作（say_start / detour_3s / regrasp …）
-│   └── sim.py              假世界 + 三条脚本（全链路 / 摔倒 / 重试到顶）
+│   ├── actions.py          封装层：语义动作（nav_forward_step / side_shift_step / begin_grasp_a …）
+│   └── sim.py              假世界 + 脚本（全链路 / 抓 A 重试 / 侧移重试 / 摔倒）
 ├── perception/
-│   ├── line.py             循迹：偏移量 + 丢线时长
+│   ├── line.py             旧版循迹，未接入新状态机（保留历史代码）
 │   └── markers.py          AR Tag：ID / 距离 / 偏角 + 连续帧确认
 ├── arm/
-│   ├── __init__.py         DryRunArm（只打印）/ RosArm 写法说明
-│   └── grasp.py            动作名 ↔ 语义 ↔ 实测耗时（队员 C 的主战场）
-├── bridge/speech.py        语音播报：aplay / espeak / 打印三选一
-├── config/params.py        ★ 现场标定参数，只有一个人改
+│   ├── __init__.py         DryRunArm（只打印）
+│   ├── ros_arm.py          RosArm：语义名→底层动作名，service 返回值检查
+│   └── grasp.py            动作表、实测耗时、C 的 *_SEQ_* 占位序列
+├── config/params.py        ★ 现场标定参数
 ├── tools/
 │   ├── check_table.py      转移表自检（11 条规则）
 │   └── export_state_table.py  从代码导出 Markdown 表
@@ -49,85 +71,72 @@ aelos-moon-fsm/
 └── docs/
     ├── state_table.md      自动导出的转移表（报告直接粘）
     ├── state_diagram.md    Mermaid 状态图（报告截图用）
-    ├── architecture.md     四层模型与数据流
-    ├── roles.md            分工与答辩 15 题分配
+    ├── state_diagram_mainflow.md  正文骨干图源码
+    ├── architecture.md     分层与数据流
+    ├── roles.md            分工与答辩题分配（需按 12/16 最新分工更新）
     ├── checklist.md        交稿前打勾清单
     ├── test_log.md         每次实跑一行
     └── ai_log/             AI 对话记录（必交）
 ```
 
-## 任务流程（双物块）
+## 关键接口
 
-S0 待机 → S1 出坞 → S2 去程 → **S4 抓 A** → S2 → **S5 放 A** → **转向舱旁 B、S4 抓 B** → 退一步回线 → S6 返航 → S7 放 B + 对接 → S8。
+**B 的感知输入（`Env`）**
 
-A 放进中转舱，B 放在中转舱**旁边**。机器人放完 A 时面朝中转舱，所以 S5→S4 的进入动作是
-「转向 B（`B_SIDE` / `B_TURN_STEPS`）→ 靠近 → 合爪」；不转身直接抓，抓的是空气。
+- `tag` / `dist` / `yaw`：ALVAR 识别结果；`tag` 为 ID0（起点/返程）或 ID2（中转区）。
+- `wall_near`：前方黄墙进入侧移起点；`wall_lost`：近处这堵墙离开视野（②/④ 侧移结束）。
+- `grasp_ok` / `place_ok`：A/B 夹紧、A 落点的连续帧确认。
+- `fall` / `estop` / `bat` / `reset` / `dock_ok`：安全与对接输入；目前这些还没有真实来源，`main.py` 留了 TODO。
 
-S4 用两次，靠 `prev_state` 区分「从 S2 来 = 抓 A 回 S2」和「从 S5 来 = 抓 B 去 S6」。
-`prev_state` 只在真正换状态时更新，重抓自环不会污染它（否则抓 B 重抓一次就会被送回 S2）。
-详见 `docs/state_diagram.md` 的「双物块转运说明」。
+**C 的动作序列（在 `arm/grasp.py`）**
+
+- `GRASP_SEQ`、`PLACE_SEQ`、`RETURN_SEQ`：已有实测耗时的旧动作链，仍作为占位基准。
+- 新方案待补：`A_APPROACH_SEQ`、`B_APPROACH_SEQ`、`TURNAROUND_SEQ`、`RETURN_ROUTE_SEQ`。
+  这几项当前为空，动作层会打印 `[TODO-C]`，不会瞎走到真机。
+
+**超时/重试**
+
+- S1 抓 A：`TICK` 尝试上限 3 次；超时 60s。
+- S2 去程：`TICK` 连续直行；超时 120s（`TICK` 自环不重置计时）。
+- S3 侧移：最多 24 步（约 40/45cm÷2.6~2.7cm 的余量）；超时 120s。
+- S4 抓 B：重抓 3 次上限；超时 60s。
+- S5 放 A：重试 2 次；超时 25s（PLACE_SEQ 实测 16.66s + 确认）。
+- S6 返航：超时 180s。
+- S7 对接：重试 3 次；超时 30s。
+- S9 摔倒：等待 30s 后尝试起身一次，之后保持静止等人工复位。
 
 ## 三条铁律
 
 1. **转移只写在 `mission/fsm.py` 的 `TABLE` 里。** 业务代码、感知代码、动作代码都不许写 `state = ...`。
-   违反了，联调时会出现「明明该停却继续走」，而且极难排查。
-2. **状态机不读相机、不读 GPIO。** 所有输入都是 `Env` 快照，所以能在电脑上造 `Env(fall=True)` 测摔倒分支。
-3. **每个循环都有上限。** 超时有去向，重试有上限，不许 `while True` 里一直重试。
+2. **状态机不读相机、不读 GPIO。** 所有输入都是 `Env` 快照，所以能在电脑上造假事件测试。
+3. **每个循环都有上限。** 超时有去向，重试有上限，`TICK` 自环也不能让状态超时失效。
 
 ## 写一条转移
 
 ```python
-Row(S2, "TAG", lambda e: e.tag == 1 and e.dist <= P.TAG_STOP_DIST["ID1"] and not e.loaded,
-    S4, "begin_grasp", "空爪且 ID1 进入 35cm → 抓 A")
+Row(S2, "TAG", lambda e: e.tag == 2 and e.loaded and e.dist <= P.TAG_STOP_DIST["ID2"],
+    S5, "begin_place_a", "抱 A 且 ID2 进入停距 → 放 A")
 ```
 
 格式固定为 `Row(当前状态, "事件", lambda e: 条件, 下一状态, "动作名", "备注")`，
 `tools/export_state_table.py` 靠这个格式导出报告用表。**条件里不许出现魔法数字**，一律引用 `config/params.py`。
 
-## 分支与提交
-
-| 分支 | 谁用 | 规则 |
-|---|---|---|
-| `main` | 只由 A 合并 | 保护分支；只能从 PR 合入；合并前 CI/自检必须绿 |
-| `feat/fsm-<主题>` | A | 例 `feat/fsm-s3-detour` |
-| `feat/perception-<主题>` | B | 例 `feat/perception-hsv-calib` |
-| `feat/action-<主题>` | C | 例 `feat/action-grasp-seq` |
-
-提交信息：`type(scope): 中文一句话`
-
-```
-feat(fsm): S3 增加绕行次数上限，超过 2 次进 S9
-fix(perception): 下午灯光下 HSV 的 S 上限从 80 收到 60
-docs(ai_log): 补 12/05 HSV 漂移的对话记录
-test(fsm): 加 S4 重试到顶的用例
-```
-
-一个 PR 只干一件事。PR 描述里必须写：**改了什么 / 为什么 / 怎么验证的 / 影响哪个状态**。
-
-## 每周节奏
-
-| 时间 | 做什么 | 产出 |
-|---|---|---|
-| 周一早 | 排本周 3 件必做的事（不超过 3 件） | 群里一条排期 |
-| 周三晚 | 中期检查：谁卡住了，当场换人或降难度 | 调整后的排期 |
-| 周五晚 | 演示 + 录像 + 更新 `docs/test_log.md` | 1 段视频 + 1 行数据 |
-| 周日 | 提交汇总 + AI 对话归档 | 周报 5 行 |
-
-站会三问（15 分钟）：昨天做完了什么（要具体到数据）/ 今天做什么 / 卡在哪。
-
 ## 真机部署
 
 机器人上不是跑这个目录的副本，注意三件事：
 
-1. `base_action.action(name)` 是**同步阻塞**的，返回后不要再 `time.sleep`。
-2. 改 `Actionlib.lua` 必须走 `aelos_edu` → U 盘模式 → 替换 → **复位**，树莓派上改不生效。
-3. 代码若放在 overlay 分区，重启会丢；长期保存要关 overlay 或用软链接放 `/mnt/leju_data`。
+1. 动作服务是**同步阻塞**的，动作返回后不要再叠加无意义 `time.sleep`。
+2. 改 `Actionlib.lua` 必须走 `aelos_edu` → U 盘模式 → 替换 → 复位，树莓派上改不生效。
+3. 代码若放在 overlay 分区，重启会丢；长期保存按现有部署方式放到 `/mnt/leju_data`。
 
-## 已知的「第一天就要确认」的技术事实
+## 已知事项（不写假数据）
 
-- 官方 AR Tag 走 `ar_track_alvar`（ALVAR 系），**不是** `cv2.aruco`。
-- 距离与打印码边长强相关，官方默认 `marker_size = 4.4cm`，换尺寸必须同步改 `config/params.py`。
-- 语音播报要先用 5 分钟试通一条（aplay / espeak / 主控板音乐），再决定后面所有播报怎么写。
+- 官方 AR Tag 走 `ar_track_alvar`（ALVAR），不是 `cv2.aruco`。
+- 码距/停距、黄墙阈值、A/B HSV 仍需 B 用现场数据标定；当前 `TAG_STOP_DIST`、`WALL_*` 是占位值。
+- 动作耗时也不齐：`Box_move_left/right` 只有步幅，没有单步耗时；C 回填前，S3 相关超时不用于真机。
+- 语音：树莓派无 `espeak`、`aplay` 只有 HDMI；主控板自带播放动作尚未接入，当前播报会退回打印/TODO。
+- S2 的低电量“未载样才提前返航”沿用了旧规则；新流程从 S1 起已抱 A，这条分支在正常流程中不可达，
+  低电策略需要下一轮与 B/C 一起定。
 
 ## 许可
 

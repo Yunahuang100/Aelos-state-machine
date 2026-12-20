@@ -14,7 +14,6 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from arm.grasp import ACTION_LIB  # noqa: E402
 from config import params as P  # noqa: E402
 from mission.actions import ACTIONS  # noqa: E402
 from mission.fsm import TABLE  # noqa: E402
@@ -137,13 +136,9 @@ def check(table=TABLE, mask=MASK):
                     "S%d/%s 引用了 TAG_STOP_DIST[%r]，但 config/params.py 没配" % (r.state, r.event, key)
                 )
 
-    # 规则 11：抓 B 前的转向参数必须合法，否则 S5→S4 会转错方向或原地不动。
-    if P.B_SIDE not in ("right", "left"):
-        problems.append("config/params.py 的 B_SIDE 必须是 'right' / 'left'，现在是 %r" % P.B_SIDE)
-    if P.B_TURN_STEPS <= 0:
-        problems.append("B_TURN_STEPS 必须为正（turn003 次数）")
-    if P.B_APPROACH_ACTION not in ACTION_LIB:
-        problems.append("B_APPROACH_ACTION=%r 不在 arm/grasp.py 的 ACTION_LIB 里" % P.B_APPROACH_ACTION)
+    # 规则 11：新方案侧移上限必须为正；否则 S3 会一步都不走就判失败。
+    if P.SIDE_SHIFT_MAX_STEPS <= 0:
+        problems.append("config/params.py 的 SIDE_SHIFT_MAX_STEPS 必须为正")
 
     return problems
 

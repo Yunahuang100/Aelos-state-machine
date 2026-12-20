@@ -1,151 +1,110 @@
-# 状态转移图（S0–S9）
+# 状态转移图（S0–S9，新方案）
 
-> Mermaid 源码。GitHub 上直接渲染成图；要贴进报告就截图。
-> **图必须与 `mission/fsm.py` 的 TABLE 一致**，改了表就重画。
+> Mermaid 源码，GitHub 直接渲染；贴报告前用 mermaid.live 导出。
+> **图必须与 `mission/fsm.py` 的 TABLE 一致**；精确条件、动作名和每一条超时/重试行
+> 以自动生成的 [state_table.md](state_table.md) 为准。
 
 ```mermaid
 stateDiagram-v2
     [*] --> S0
 
     state "S0 待机/充电" as S0
-    state "S1 出坞" as S1
-    state "S2 去程循迹" as S2
-    state "S3 避障绕行" as S3
+    state "S1 出坞/抓A" as S1
+    state "S2 去程导航" as S2
+    state "S3 侧移过弯" as S3
     state "S4 抓取样本" as S4
     state "S5 中转放置" as S5
-    state "S6 返航循迹" as S6
+    state "S6 返航导航" as S6
     state "S7 充电对接" as S7
     state "S8 任务结束" as S8
     state "S9 安全停机" as S9
 
-    S0 --> S1 : P3 识别ID0且电量≥30% / 播报
-    S0 --> S0 : P1 电量<30% / 播报
-    S0 --> S9 : P0 摔倒/急停（代表边；S0–S7 每状态各 2 行）
+    S0 --> S1 : P3 TAG ID0 且电量≥30% / say_start
+    S0 --> S0 : P1 电量<30% / 只播报一次
+    S0 --> S9 : P0 摔倒/急停（代表边；S0–S7 每状态各有两行）
 
-    S1 --> S2 : P5 见到黑线
-    S1 --> S1 : P6 8s未见线 / 左右扫30°
-    S1 --> S9 : P6 扫3轮仍无 / 播报
+    S1 --> S2 : P3 GRASP_OK / 置载样、去程
+    S1 --> S1 : P7 TICK：抓 A 尝试（最多 3 次）
+    S1 --> S9 : P6 抓 A 3 次失败，或 60s 超时
 
-    S2 --> S4 : P3 空爪且ID1≤35cm / 抓A
-    S2 --> S5 : P3 抱A且ID2≤30cm / 放A
-    S2 --> S6 : P1 电量<25%且未载样 / 掉头
-    S2 --> S3 : P4 障碍且绕行<2 / 绕行3s
-    S2 --> S9 : P4 障碍且绕行≥2 / 停机
-    S2 --> S2 : P5 丢线>1.5s / 原地搜索
-    S2 --> S9 : P5 搜索3次失败
-    S2 --> S9 : P6 单状态超时120s
+    S2 --> S3 : P4 WALL_NEAR，且侧移次数<2 / 开始侧移
+    S2 --> S5 : P3 TAG ID2≤停距，且两次侧移完成、载着 A / 放 A
+    S2 --> S6 : P1 低电且未载样 / 提前返航（见下方说明）
+    S2 --> S2 : P7 TICK：朝东直行一步
+    S2 --> S9 : P6 单状态超时 120s
 
-    S3 --> S2 : P6 满3.0s（来自S2）
-    S3 --> S6 : P6 满3.0s（来自S6）
+    S3 --> S2 : P4 WALL_LOST / 记一次侧移完成
+    S3 --> S3 : P7 TICK：侧移一步，直到墙消失
+    S3 --> S9 : P6 侧移 24 步仍未 WALL_LOST，或 120s 超时
 
-    S4 --> S2 : P3 去程抓A成功 / 播报
-    S4 --> S6 : P3 返程抓B成功 / 播报
-    S4 --> S4 : P6 20s未确认 / 微调重抓
-    S4 --> S9 : P6 重试≥3 / 播报
+    S4 --> S6 : P3 GRASP_OK（从 S5 来）/ 确认 B、掉头返航
+    S4 --> S4 : P6 60s 未确认 / regrasp_b
+    S4 --> S9 : P6 重抓 B 3 次失败
 
-    S5 --> S4 : P3 放A确认 / 转向舱旁B并抓
-    S5 --> S5 : P6 10s未成功 / 重试
-    S5 --> S9 : P6 重试≥2 / 播报
+    S5 --> S4 : P3 PLACE_OK / 清载荷、转向 B、抓 B
+    S5 --> S5 : P6 25s 未确认 / replace_a
+    S5 --> S9 : P6 放 A 2 次失败
 
-    S6 --> S7 : P3 ID0≤30cm / 有载放B、空载直接对准
-    S6 --> S6 : P3 ID3 / 只播报，不改载荷
-    S6 --> S3 : P4 障碍且绕行<2 / 绕行3s
-    S6 --> S9 : P4 障碍且绕行≥2 / 停机
-    S6 --> S6 : P5 丢线>1.5s / 原地搜索
-    S6 --> S9 : P5 搜索3次失败
-    S6 --> S9 : P6 单状态超时150s
+    S6 --> S7 : P3 TAG ID0≤停距 / 有载放 B，空载直接对准
+    S6 --> S9 : P6 返航 180s 超时
 
-    S7 --> S8 : P3 充电信号或距离≤5cm / 播报
-    S7 --> S7 : P6 30s未对上 / 后退重新对准
-    S7 --> S9 : P6 对准3次失败
+    S7 --> S8 : P3 DOCK_OK / 对接成功
+    S7 --> S7 : P6 30s 未对上 / realign
+    S7 --> S9 : P6 对准 3 次失败
 
-    S9 --> S9 : P6 等待30s / 尝试起身一次
+    S8 --> S0 : P0 人工 RESET
+    S9 --> S0 : P0 人工 RESET
+    S9 --> S9 : P6 等待 30s / 尝试起身一次
     S9 --> S9 : P6 起身失败 / 保持静止，等人工复位
-    S9 --> S0 : P0 人工复位
-    S8 --> S0 : P0 人工复位
 ```
 
-## 双物块转运说明（S4 被用两次）
+## 关键说明
 
-> ⚠️ **口径待确认**：题目「任务成功条件」只要求**一个**样本（ID1 抓 → ID2 放 → 回 ID0），
-> 未提及第二个样本。本节描述的是双物块路径。若最终确认为单物块，
-> 本节与 S5→S4、S4→S6 两条边需同步删除并重画；依据必须写进 `docs/ai_log/`。
+### 1. 新方案与旧方案的区别
 
-任务不是单程，而是「去程搬一个、返程再搬一个」：
+- **不再有黑线循迹**：`LINE_OK`、`LINE_LOST`、`LineTracker` 不参与 TABLE。
+- **S1 不再“扫线”**：确认 ID0 后启动，出舱再去抓 A；A 抓取在 S1 完成。
+- **S2/S3 代码导航**：S2 每个 `TICK` 向东走一步；看到前方黄墙 `WALL_NEAR` 进 S3；
+  S3 每个 `TICK` 侧移一步，B 输出 `WALL_LOST` 才回 S2。侧移不写死步数，只有失败上限。
+- **S1、S2、S3 的 `TICK` 自环不重置本状态计时器**，否则连续步进时 120s 兜底永远失效。
+- **S4 只抓 B**：A 已在 S1 抓取；S5 放 A 后由 S5→S4 动作转向/靠近 B。
+- **S6 没有墙事件分支**：掉头、返程直行、反向侧移由 C 的
+  `TURNAROUND_SEQ` / `RETURN_ROUTE_SEQ` 序列完成；S6 在回到起点后看 ID0 进 S7。
 
-1. 去程：S2 见 ID1（空爪）→ **S4 抓 A** → 回 S2
-2. 中转：抱着 A 见 ID2（≤30cm）→ **S5 放 A**
-3. 返程：S5 放 A 确认 → **转向舱旁的 B、靠近、S4 抓 B** → 退一步回黑线 → S6 抱着 B 返航
-4. 终点：过 ID3 → 到 ID0（≤30cm）→ 进 S7 时有载先放 B、空载直接对准 → S8
+### 2. 码与墙
 
-所以 **S4（抓取）被用了两次**，靠 `prev_state` 区分：从 S2 来的是「去程抓 A」→ 回 S2；
-从 S5 来的是「返程抓 B」→ 去 S6。
-
-**关键规则：`prev_state` 只在真正换状态时更新，自环不算。**
-否则抓 B 超时重抓一次，`prev_state` 会从 S5 变成 S4，抓 B 成功后被误判成抓 A 送回 S2。
-这条规则在 `mission/fsm.py` 的 `_fire()` 里实现，测试 `test_b_grasp_after_retry_still_returns_s6` 守着。
-
-> **B 的位置（已确认）**：A 放进中转舱，B 放在中转舱**旁边**。
-> 机器人放完 A 时面朝中转舱，所以 S5→S4 的进入动作必须「先转向 B、再靠近」，最后才 `grab_slow`；
-> 方向与步数在 `config/params.py` 的 `B_SIDE` / `B_TURN_STEPS` 标定，现场按实际方位改。
-> 不转身直接合爪，抓的是空气 —— 这是昨天改动漏掉的一步。
-
-## 全局安全转移
-
-**FALL / ESTOP 是 P0，每个非终态（S0–S7）在 TABLE 里各有一行，直接进 S9。**
-S8 按题目要求屏蔽全部任务信号（包括摔倒/急停），只认人工复位；S9 已在安全态，不再重复响应。
-
-图上为了可读性只画了 S0 的代表边；答辩时按「TABLE 里每个状态都有 FALL/ESTOP 两行」回答，
-`python tools/check_table.py` 的规则 9 会强制检查，缺一行就报错。
-
-## 事件屏蔽矩阵（MASK）
-
-**屏蔽 = 该事件在此状态不产生转移**，不是丢弃；回到循迹类状态后再判，事件不会丢。
-
-| 状态 | 被屏蔽的事件 | 为什么 |
+| 输入 | 来源 | 作用 |
 |---|---|---|
-| S3 避障绕行 | TAG | 绕行途中认到点位码不能被打断，绕完再判 |
-| S4 抓取样本 | TAG、LOW_BAT、OBSTACLE、LINE_LOST、LINE_OK、PLACE_OK、DOCK_OK、DONE | 抱/夹过程中路过别的码、被挡、暂时没线，都不许打断 |
-| S5 中转放置 | TAG、LOW_BAT、OBSTACLE、LINE_LOST、LINE_OK、GRASP_OK、DOCK_OK、DONE | 放置过程中同理 |
-| S7 充电对接 | TAG、OBSTACLE、LINE_LOST、LINE_OK、GRASP_OK、PLACE_OK、DONE | 对准过程本身就在看码；低电量**不**屏蔽（对接即补电） |
-| S8 任务结束 | 除 RESET 外全部 | 题目要求不再响应任务信号 |
+| TAG ID0 | B 的 ALVAR 识别 | S0 起点；S6 返程终点（返程码方向相反，需 B 处理方向） |
+| TAG ID2 | B 的 ALVAR 识别 | S2 到中转区、放 A 的停车码 |
+| `WALL_NEAR` | B 的 `perception/wall.py` | S2→S3 的触发；两次侧移后不再触发 |
+| `WALL_LOST` | B 的 `perception/wall.py` | S3→S2：② 北移等墙 1 离开，④ 南移等墙 2 离开 |
+| `GRASP_OK` | B/C 的视觉/夹持确认 | S1 抓 A、S4 抓 B（均为连续帧确认） |
+| `PLACE_OK` | B 的落点确认 | S5 放 A 确认 |
 
-> 代码对应 `mission/state_defs.py` 的 `MASK`；`check_table.py` 规则 6 会检查「被屏蔽的事件不许写行」。
-> S0 / S1 / S2 / S6 / S9 不设屏蔽 —— 循迹类状态必须响应全部事件。
+B 的墙面判据（`ratio / lower / bottom_touch / 连续帧`）在 `docs/perception/03_wall_criteria.md`；
+`WALL_*` 的具体数值由 B 的感知代码决定，不写进 TABLE。
 
-## 图 ↔ 表 映射（用来核对箭头数）
+### 3. 低电量与安全
 
-```
-TABLE 行数                        52
-  − 16 条 FALL/ESTOP（S0–S7 各 2 条，由 S0 代表边 + 上方说明覆盖）
-  +  1 条代表边（S0 → S9）
-  ─────────────────────────────
-  = 37 条箭头（含 S9 的两条自环）
-```
+- **FALL / ESTOP 是 P0**，S0–S7 每个非终态各有两行，直接进 S9。S8 屏蔽所有任务信号，只认 RESET。
+- S0 电量低于 `LOW_BAT_NO_GO` 不出坞。
+- S2 的低电量提前返航条件沿用旧规则 `not loaded`；新流程从 S1 起已抱 A，
+  因此正常流程中这条分支不可达，**低电策略待下一轮确认**（这是已知问题，不是已解决功能）。
+- S9 等待 30s 尝试起身一次；起不来保持静止等人工复位。
 
-核对命令：
+### 4. 已知未完成项
 
-```bash
-grep -c "^    S" docs/state_diagram.md     # 应为 37
-```
+- B 的 `perception/wall.py` 尚未提交；当前只有标定文档和阈值。
+- C 的四段动作序列 `A_APPROACH_SEQ`、`B_APPROACH_SEQ`、`TURNAROUND_SEQ`、`RETURN_ROUTE_SEQ` 为空；
+  `main.py` 会拒绝真机启动。
+- A/B 夹紧与 A 落点的视觉确认（`grasp_ok` / `place_ok`）尚无真实输入。
+- `TIMEOUT_S` 中的 S1/S2/S3/S4/S6 是结构占位，必须等 C 的实测耗时回填后才能上真机。
 
-## 图例
+## 图 ↔ 表
 
-| 记号 | 含义 |
-|---|---|
-| P0–P6 | 事件优先级，数字越小越优先 |
-| `条件 / 动作` | 箭头上的两段文字 |
-| 自环 | 同一状态内的重试或等待，`retry` 与 `t` 都从这里累加 |
-| 屏蔽 | 见「事件屏蔽矩阵」一节：被屏蔽 = 不产生转移，不是丢弃 |
-
-## 交稿前对照检查
-
-- [ ] S0–S9 十个状态都在图上，且都有入边和出边
-- [ ] 每条箭头都写了「条件 + 动作 + 优先级」
-- [ ] S8 / S9 只有一个「离开终态」的出口（人工复位回 S0）；S9 另有两条 P6 自环
-- [ ] 每个自环都标了超时值或重试上限
-- [ ] FALL / ESTOP 每个非终态都有（`check_table.py` 规则 9）
-- [ ] S4 重抓一次后仍回 S6（`prev_state` 不被自环污染）
-- [ ] 屏蔽矩阵与 `state_defs.py` 的 `MASK` 逐行一致
-- [ ] 箭头数符合「图 ↔ 表 映射」的算式（37 条）
-- [ ] 与 `docs/state_table.md` 逐行对得上
+- `TABLE` 共 **46 行**（`python tools/check_table.py` 输出）。
+- 其中 16 行是 S0–S7 的 FALL/ESTOP；图中只画了 S0→S9 的代表边。
+- 图中合并了 S1/S3 两条同去向 `TIMEOUT` 的展示；精确行数、动作名与每一条条件见
+  [state_table.md](state_table.md)。
+- `python tools/export_state_table.py` 会从代码重新生成状态表；图、表和测试必须同步改。

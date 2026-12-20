@@ -12,6 +12,8 @@
 import rospy
 from aelos_smart_ros.srv import CMDcontrol
 
+from arm.grasp import resolve_action
+
 
 def _resp_ok(resp):
     """服务端 `return [True]/[False]`；字段名以 srv 定义为准，取第一个字段。"""
@@ -32,15 +34,21 @@ class RosArm:
         self._call = rospy.ServiceProxy(service, CMDcontrol)
 
     def do(self, name, n=1):
-        """执行一个语义动作 n 次。返回 False = 至少有一次没被执行。"""
-        for i in range(n):
+        """执行一个语义动作 n 次。返回 False = 至少有一次没被执行。
+
+        语义名（grab_slow 等）先经 ACTION_LIB 转成主控板底层动作名（GrabCube1 等），
+        不能把语义名直接发给 /action_receive；旧版就是这里漏了转换。
+        """
+        base, default_n = resolve_action(name)
+        repeat = int(default_n) * int(n)
+        for i in range(repeat):
             try:
-                resp = self._call(name, self.wait_time)
+                resp = self._call(base, self.wait_time)
             except Exception as exc:
-                print("[动作异常] %s（第 %d 次）：%r" % (name, i + 1, exc))
+                print("[动作异常] %s（第 %d/%d 次）：%r" % (base, i + 1, repeat, exc))
                 return False
             if not _resp_ok(resp):
-                print("[动作未执行] %s（False：名字不在动作库 / 超时 / 队列忙）" % name)
+                print("[动作未执行] %s（False：名字不在动作库 / 超时 / 队列忙）" % base)
                 return False
         return True
 

@@ -10,7 +10,7 @@
 │  mission/fsm.py     逻辑层：TABLE 唯一事实源 + 优先级裁决  │
 │  mission/state_defs 定义层：状态/事件/优先级/屏蔽/超时     │
 └──────────────────────────────────────────────────────────┘
-              │  动作名（"grab_slow" / "detour_3s"）
+              │  动作名（"begin_grasp_a" / "side_shift_step" / "grasp_b_return"）
               ▼
 ┌──────────────────────────────────────────────────────────┐
 │  mission/actions.py 封装层：语义动作 → 底层动作序列        │
@@ -36,9 +36,9 @@
 ```
 相机/IMU/GPIO
    │
-   ├─ perception/line.py     → LineState(ok, offset, age)
+   ├─ perception/wall.py       → WallState(near, lost)（B 待提交）
    ├─ perception/markers.py  → TagState(id, dist, yaw, stable)
-   └─ 动作完成回调            → grasp_ok / place_ok / dock_ok
+   └─ 动作/视觉确认          → grasp_ok / place_ok / dock_ok
    │
    ▼
 Env(t, retry, prev_state, flags, loaded, ...)
