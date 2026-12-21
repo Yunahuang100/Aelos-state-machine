@@ -105,7 +105,7 @@ def run_real():
     wall = WallDetector()
     cam = Camera() if Camera else None
 
-    print("进入主循环（Ctrl+C 退出）。在营内等 ID0，确认后启动并出舱抓 A。")
+    print("进入主循环（Ctrl+C 退出）。在营内等起点码 5，确认后启动并出舱抓 A。")
     while True:
         frame = cam.read() if cam else None
         ts = marker.update(cam.read_tag() if cam else None)

@@ -8,7 +8,7 @@
 | S0 待机/充电 | P0 | `e.fall` | stop_fold | S9 安全停机 | 自检失败 / 摔倒：直接停机 |
 | S0 待机/充电 | P0 | `e.estop` | stop_fold | S9 安全停机 | 急停 / 堵转：直接停机 |
 | S0 待机/充电 | P1 | `e.bat < LOW_BAT_NO_GO and not e.flags.get("lowbat_said")` | say_low_bat | S0 待机/充电 | 电量低于 30% 不出坞，只播报一次 |
-| S0 待机/充电 | P3 | `e.tag == 0 and e.bat >= LOW_BAT_NO_GO` | say_start | S1 出坞/抓A | 识别到 ID0 且电量够 → 启动/出坞（无人工按键） |
+| S0 待机/充电 | P3 | `e.tag == TAG_START_ID and e.bat >= LOW_BAT_NO_GO` | say_start | S1 出坞/抓A | 识别到起点码 5 且电量够 → 启动/出坞（无人工按键） |
 | S1 出坞/抓A | P0 | `e.fall` | stop_fold | S9 安全停机 | 出坞抓 A 过程中摔倒 |
 | S1 出坞/抓A | P0 | `e.estop` | stop_fold | S9 安全停机 | 出坞抓 A 过程中急停 / 堵转 |
 | S1 出坞/抓A | P3 | `e.grasp_ok and not e.loaded` | say_grasp_ok_a | S2 去程导航 | 视觉双帧确认 A 已夹紧 → 去程导航，载样标志置位 |
@@ -18,7 +18,7 @@
 | S2 去程导航 | P0 | `e.fall` | stop_fold | S9 安全停机 | 去程中摔倒 |
 | S2 去程导航 | P0 | `e.estop` | stop_fold | S9 安全停机 | 去程中急停 / 堵转 |
 | S2 去程导航 | P1 | `e.bat < LOW_BAT_RETURN and not e.loaded` | turn_back | S6 返航导航 | 低电且未载样 → 提前返航；抱 A 时不提前返航（与原规则保持一致） |
-| S2 去程导航 | P3 | `e.tag == 2 and e.loaded and e.flags.get("out_sides", 0) >= 2 and e.dist <= TAG_STOP_DIST["ID2"]` | begin_place_a | S5 中转放置 | 两次侧移后抱 A 且 ID2 进入停距 → 放 A |
+| S2 去程导航 | P3 | `e.tag == TAG_TRANSFER_ID and e.loaded and e.flags.get("out_sides", 0) >= 2 and e.dist <= TAG_STOP_DIST["ID1"]` | begin_place_a | S5 中转放置 | 两次侧移后抱 A 且中转码 1 进入停距 → 放 A |
 | S2 去程导航 | P4 | `e.wall_near and e.loaded and e.flags.get("out_sides", 0) < 2` | begin_side_out | S3 侧移过弯 | E 向直行时前方黄墙进入近距 → 侧移过弯；两次侧移后不再触发 |
 | S2 去程导航 | P7 | `e.loaded` | nav_forward_step | S2 去程导航 | 每个 tick 朝东走一步；墙/WALL/TAG 事件优先于 TICK |
 | S2 去程导航 | P6 | `e.t > TIMEOUT_S[S2]` | say_timeout | S9 安全停机 | 去程 120s 兜底（TICK 自环不重置计时） |
@@ -40,7 +40,7 @@
 | S5 中转放置 | P6 | `e.t > TIMEOUT_S[S5]` | replace_a | S5 中转放置 | 25s 未成功：微调后重试，retry+1 |
 | S6 返航导航 | P0 | `e.fall` | stop_fold | S9 安全停机 | 返航中摔倒 |
 | S6 返航导航 | P0 | `e.estop` | stop_fold | S9 安全停机 | 返航中急停 / 堵转 |
-| S6 返航导航 | P3 | `e.tag == 0 and e.dist <= TAG_STOP_DIST["ID0"]` | deliver_at_start | S7 充电对接 | 回到起点：有载放 B、空载直接对准（不许空放/谎报） |
+| S6 返航导航 | P3 | `e.tag == TAG_START_ID and e.dist <= TAG_STOP_DIST["ID5"]` | deliver_at_start | S7 充电对接 | 回到起点：有载放 B、空载直接对准（不许空放/谎报） |
 | S6 返航导航 | P6 | `e.t > TIMEOUT_S[S6]` | say_timeout | S9 安全停机 | 返航 180s 兜底 |
 | S7 充电对接 | P0 | `e.fall` | stop_fold | S9 安全停机 | 对接中摔倒 |
 | S7 充电对接 | P0 | `e.estop` | stop_fold | S9 安全停机 | 对接中急停 / 堵转 |

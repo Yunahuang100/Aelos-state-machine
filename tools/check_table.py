@@ -128,7 +128,7 @@ def check(table=TABLE, mask=MASK):
                 problems.append("S%d 的 %s 没有去 S9" % (s, ev))
 
     # 规则 10：条件里引用的 TAG_STOP_DIST 键必须在 params.py 里真实存在。
-    # 之前 S2 用 ID2 却没配参数，等于「看到 ID2 无论多远都放」，靠这个规则拦住。
+    # S2 的中转码 ID1 若没有停距参数，等于「看到码无论多远都放」，靠这个规则拦住。
     for r in table:
         for key in re.findall(r'TAG_STOP_DIST\["([^"]+)"\]', _cond_src(r)):
             if key not in P.TAG_STOP_DIST:

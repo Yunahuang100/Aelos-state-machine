@@ -2,7 +2,7 @@
 """生成新方案主状态图（PNG）。
 
 不依赖 Graphviz/Mermaid，只用 Pillow；本机需要微软雅黑字体。
-输出：docs/state_diagram_20261220.png
+输出：docs/state_diagram_20261221.png
 
 用法：
     python tools/render_state_diagram.py
@@ -15,7 +15,7 @@ import sys
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, "docs", "state_diagram_20261220.png")
+OUT = os.path.join(ROOT, "docs", "state_diagram_20261221.png")
 W, H = 3000, 2100
 
 FONT_REG = r"C:\Windows\Fonts\msyh.ttc"
@@ -138,7 +138,7 @@ def build():
     c.text((180, 48), "Aelos-S 月面物资转运 · 新方案状态机", 58, True, INK)
     c.text((184, 128),
            "码导航 + 全程朝东 + ②④侧移过弯 + 摆 A 取 B"
-           "　｜　S0–S9　｜　2026-12-20", 29, False, SUB)
+           "　｜　S0–S9　｜　2026-12-21", 29, False, SUB)
     c.text((184, 174), "依据 mission/fsm.py 的 TABLE 绘制；本图为主干图，"
                        "全部 46 条转移见 docs/state_table.md", 22, False, MUTED)
 
@@ -156,7 +156,7 @@ def build():
     # ---------------------------------------------------------------- 状态框
     # 顶行：S0 → S1 → S2 → S5；S3 在 S2 下方
     c.state(180, 360, "S0", "待机/充电",
-            "识别 ID0 启动任务\n电量 <30%：留坞不出发")
+            "识别起点码 5 启动任务\n电量 <30%：留坞不出发")
     c.state(880, 360, "S1", "出坞/抓A",
             "出舱后抓 A\nTICK 尝试，最多 3 次")
     c.state(1580, 360, "S2", "去程导航",
@@ -170,7 +170,7 @@ def build():
     c.state(2280, 1190, "S4", "抓取 B",
             "仅从 S5 进入\nGRASP_OK 后转 S6")
     c.state(1580, 1190, "S6", "返航",
-            "C 的掉头/返程序列\n到基地等 ID0")
+            "C 的掉头/返程序列\n到基地等起点码 5")
     c.state(880, 1190, "S7", "充电对接",
             "DOCK_OK 后进入 S8\n重试上限 3 次")
     c.state(180, 1190, "S8", "任务结束",
@@ -201,9 +201,9 @@ def build():
             MUTED, width=4, dash=True, head=18)
 
     # ---------------------------------------------------------------- 主流程标签
-    c.label(800, 270, ["P3 · TAG ID0（电量 ≥30%）", "播报启动 / 进入 S1"])
+    c.label(800, 270, ["P3 · TAG ID5 起点码（电量 ≥30%）", "播报启动 / 进入 S1"])
     c.label(1500, 270, ["P3 · GRASP_OK", "确认抓 A、载样 → 去程"])
-    c.label(2200, 270, ["P3 · TAG ID2（两次侧移完成）", "停车、进入 S5 放 A"])
+    c.label(2200, 270, ["P3 · TAG ID1 中转码（两次侧移完成）", "停车、进入 S5 放 A"])
 
     c.label(1610, 610, ["P4 · WALL_NEAR（<2 次）", "开始侧移"], border=ORANGE,
             fill="#FFFBF5", first_color=ORANGE_D)
@@ -212,7 +212,7 @@ def build():
     c.label(2360, 890, ["P3 · PLACE_OK", "转向 B、抓取"], border=BLUE,
             fill="#F8FBFF", first_color=BLUE_D)
     c.label(2200, 1070, ["P3 · GRASP_OK（prev_state=S5）", "掉头返航"])
-    c.label(1500, 1070, ["P3 · TAG ID0 ≤ 停距", "有载放 B / 对准充电坞"])
+    c.label(1500, 1070, ["P3 · TAG ID5 起点码 ≤ 停距", "有载放 B / 对准充电坞"])
     c.label(800, 1070, ["P3 · DOCK_OK", "任务完成"])
     c.label(290, 1000, ["RESET（P0）", "S8 → S0"], border="#94A3B8",
             fill="#F8FAFC", first_color=MUTED, first_size=22, second_size=20)

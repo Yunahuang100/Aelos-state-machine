@@ -71,10 +71,10 @@ TABLE: List[Row] = [
     Row(S0, "FALL", lambda e: e.fall, S9, "stop_fold", "自检失败 / 摔倒：直接停机"),
     Row(S0, "ESTOP", lambda e: e.estop, S9, "stop_fold", "急停 / 堵转：直接停机"),
     Row(S0, "LOW_BAT", lambda e: e.bat < P.LOW_BAT_NO_GO and not e.flags.get("lowbat_said"), S0, "say_low_bat", "电量低于 30% 不出坞，只播报一次"),
-    Row(S0, "TAG", lambda e: e.tag == 0 and e.bat >= P.LOW_BAT_NO_GO, S1, "say_start", "识别到 ID0 且电量够 → 启动/出坞（无人工按键）"),
+    Row(S0, "TAG", lambda e: e.tag == P.TAG_START_ID and e.bat >= P.LOW_BAT_NO_GO, S1, "say_start", "识别到起点码 5 且电量够 → 启动/出坞（无人工按键）"),
 
     # ------------------------------------------------ S1 出坞 / 抓 A
-    # 用户确认的顺序：在营内确认 ID0 并启动，出舱后再抓 A。
+    # 用户确认的顺序：在营内确认起点码 5 并启动，出舱后再抓 A。
     Row(S1, "FALL", lambda e: e.fall, S9, "stop_fold", "出坞抓 A 过程中摔倒"),
     Row(S1, "ESTOP", lambda e: e.estop, S9, "stop_fold", "出坞抓 A 过程中急停 / 堵转"),
     Row(S1, "GRASP_OK", lambda e: e.grasp_ok and not e.loaded, S2, "say_grasp_ok_a", "视觉双帧确认 A 已夹紧 → 去程导航，载样标志置位"),
@@ -86,7 +86,7 @@ TABLE: List[Row] = [
     Row(S2, "FALL", lambda e: e.fall, S9, "stop_fold", "去程中摔倒"),
     Row(S2, "ESTOP", lambda e: e.estop, S9, "stop_fold", "去程中急停 / 堵转"),
     Row(S2, "LOW_BAT", lambda e: e.bat < P.LOW_BAT_RETURN and not e.loaded, S6, "turn_back", "低电且未载样 → 提前返航；抱 A 时不提前返航（与原规则保持一致）"),
-    Row(S2, "TAG", lambda e: e.tag == 2 and e.loaded and e.flags.get("out_sides", 0) >= 2 and e.dist <= P.TAG_STOP_DIST["ID2"], S5, "begin_place_a", "两次侧移后抱 A 且 ID2 进入停距 → 放 A"),
+    Row(S2, "TAG", lambda e: e.tag == P.TAG_TRANSFER_ID and e.loaded and e.flags.get("out_sides", 0) >= 2 and e.dist <= P.TAG_STOP_DIST["ID1"], S5, "begin_place_a", "两次侧移后抱 A 且中转码 1 进入停距 → 放 A"),
     Row(S2, "WALL_NEAR", lambda e: e.wall_near and e.loaded and e.flags.get("out_sides", 0) < 2, S3, "begin_side_out", "E 向直行时前方黄墙进入近距 → 侧移过弯；两次侧移后不再触发"),
     Row(S2, "TICK", lambda e: e.loaded, S2, "nav_forward_step", "每个 tick 朝东走一步；墙/WALL/TAG 事件优先于 TICK"),
     Row(S2, "TIMEOUT", lambda e: e.t > TIMEOUT_S[S2], S9, "say_timeout", "去程 120s 兜底（TICK 自环不重置计时）"),
@@ -117,10 +117,10 @@ TABLE: List[Row] = [
 
     # ------------------------------------------------ S6 返航
     # S4→S6 的动作按 C 标定的序列完成 180° 掉头 + 返程直行/反向侧移；
-    # 这里等回到起点、看到 ID0 后放下 B 并对准充电坞。
+    # 这里等回到起点、看到起点码 5 后放下 B 并对准充电坞。
     Row(S6, "FALL", lambda e: e.fall, S9, "stop_fold", "返航中摔倒"),
     Row(S6, "ESTOP", lambda e: e.estop, S9, "stop_fold", "返航中急停 / 堵转"),
-    Row(S6, "TAG", lambda e: e.tag == 0 and e.dist <= P.TAG_STOP_DIST["ID0"], S7, "deliver_at_start", "回到起点：有载放 B、空载直接对准（不许空放/谎报）"),
+    Row(S6, "TAG", lambda e: e.tag == P.TAG_START_ID and e.dist <= P.TAG_STOP_DIST["ID5"], S7, "deliver_at_start", "回到起点：有载放 B、空载直接对准（不许空放/谎报）"),
     Row(S6, "TIMEOUT", lambda e: e.t > TIMEOUT_S[S6], S9, "say_timeout", "返航 180s 兜底"),
 
     # ------------------------------------------------ S7 充电对接（B 已在进 S7 时放到起点）

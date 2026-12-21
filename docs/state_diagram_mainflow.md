@@ -21,14 +21,14 @@ stateDiagram-v2
     state "S8 结束" as S8
     state "S9 安全停机" as S9
 
-    S0 --> S1 : P3 ID0 且电量≥30%
+    S0 --> S1 : P3 起点码 ID5 且电量≥30%
     S1 --> S2 : P3 GRASP_OK（抓 A）
     S2 --> S3 : P4 WALL_NEAR
     S3 --> S2 : P4 WALL_LOST
-    S2 --> S5 : P3 ID2≤停距、已侧移两次
+    S2 --> S5 : P3 中转码 ID1≤停距、已侧移两次
     S5 --> S4 : P3 PLACE_OK
     S4 --> S6 : P3 GRASP_OK（抓 B）
-    S6 --> S7 : P3 ID0≤停距
+    S6 --> S7 : P3 起点码 ID5≤停距
     S7 --> S8 : P3 DOCK_OK
 
     S0 --> S9 : P0 摔倒/急停（代表边）
@@ -51,4 +51,4 @@ stateDiagram-v2
 1. S4 只抓 B；A 在 S1 抓。
 2. S3 的职责从“避障绕行”变为“侧移过弯”。
 3. S2/S3 的退出不再依赖黑线，依赖 TAG 和 WALL 事件。
-4. S6 的导航由 C 的掉头/返程侧移序列完成，S6 本身等 ID0。
+4. S6 的导航由 C 的掉头/返程侧移序列完成，S6 本身等起点码 ID5。

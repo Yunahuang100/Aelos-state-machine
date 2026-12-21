@@ -2,9 +2,10 @@
 
 ## 新方案主状态图（PNG）
 
-![新方案状态图](state_diagram_20261220.png)
+![新方案状态图](state_diagram_20261221.png)
 
 > 由 `tools/render_state_diagram.py` 生成的干净版主干图；报告可直接嵌入。
+> 全量图（46 条转移）见 [state_diagram_full_20261221.png](state_diagram_full_20261221.png)。
 > 图中省略了 TICK 自环、超时重试自环和逐条 FALL/ESTOP；完整 46 条转移以
 > [state_table.md](state_table.md) 为准。下面保留 Mermaid 源码，方便在 GitHub 修改。
 
@@ -27,7 +28,7 @@ stateDiagram-v2
     state "S8 任务结束" as S8
     state "S9 安全停机" as S9
 
-    S0 --> S1 : P3 TAG ID0 且电量≥30% / say_start
+    S0 --> S1 : P3 TAG ID5 起点码 且电量≥30% / say_start
     S0 --> S0 : P1 电量<30% / 只播报一次
     S0 --> S9 : P0 摔倒/急停（代表边；S0–S7 每状态各有两行）
 
@@ -36,7 +37,7 @@ stateDiagram-v2
     S1 --> S9 : P6 抓 A 3 次失败，或 60s 超时
 
     S2 --> S3 : P4 WALL_NEAR，且侧移次数<2 / 开始侧移
-    S2 --> S5 : P3 TAG ID2≤停距，且两次侧移完成、载着 A / 放 A
+    S2 --> S5 : P3 TAG ID1 中转码≤停距，且两次侧移完成、载着 A / 放 A
     S2 --> S6 : P1 低电且未载样 / 提前返航（见下方说明）
     S2 --> S2 : P7 TICK：朝东直行一步
     S2 --> S9 : P6 单状态超时 120s
@@ -53,7 +54,7 @@ stateDiagram-v2
     S5 --> S5 : P6 25s 未确认 / replace_a
     S5 --> S9 : P6 放 A 2 次失败
 
-    S6 --> S7 : P3 TAG ID0≤停距 / 有载放 B，空载直接对准
+    S6 --> S7 : P3 TAG ID5 起点码≤停距 / 有载放 B，空载直接对准
     S6 --> S9 : P6 返航 180s 超时
 
     S7 --> S8 : P3 DOCK_OK / 对接成功
@@ -71,20 +72,20 @@ stateDiagram-v2
 ### 1. 新方案与旧方案的区别
 
 - **不再有黑线循迹**：`LINE_OK`、`LINE_LOST`、`LineTracker` 不参与 TABLE。
-- **S1 不再“扫线”**：确认 ID0 后启动，出舱再去抓 A；A 抓取在 S1 完成。
+- **S1 不再“扫线”**：确认起点码 5 后启动，出舱再去抓 A；A 抓取在 S1 完成。
 - **S2/S3 代码导航**：S2 每个 `TICK` 向东走一步；看到前方黄墙 `WALL_NEAR` 进 S3；
   S3 每个 `TICK` 侧移一步，B 输出 `WALL_LOST` 才回 S2。侧移不写死步数，只有失败上限。
 - **S1、S2、S3 的 `TICK` 自环不重置本状态计时器**，否则连续步进时 120s 兜底永远失效。
 - **S4 只抓 B**：A 已在 S1 抓取；S5 放 A 后由 S5→S4 动作转向/靠近 B。
 - **S6 没有墙事件分支**：掉头、返程直行、反向侧移由 C 的
-  `TURNAROUND_SEQ` / `RETURN_ROUTE_SEQ` 序列完成；S6 在回到起点后看 ID0 进 S7。
+  `TURNAROUND_SEQ` / `RETURN_ROUTE_SEQ` 序列完成；S6 在回到起点后看起点码 5 进 S7。
 
 ### 2. 码与墙
 
 | 输入 | 来源 | 作用 |
 |---|---|---|
-| TAG ID0 | B 的 ALVAR 识别 | S0 起点；S6 返程终点（返程码方向相反，需 B 处理方向） |
-| TAG ID2 | B 的 ALVAR 识别 | S2 到中转区、放 A 的停车码 |
+| TAG ID5 | B 的 ALVAR 识别 | S0 起点；S6 返程终点；位于基地，正向朝西 |
+| TAG ID1 | B 的 ALVAR 识别 | S2 到中转区、放 A 的停车码；正向朝西 |
 | `WALL_NEAR` | B 的 `perception/wall.py` | S2→S3 的触发；两次侧移后不再触发 |
 | `WALL_LOST` | B 的 `perception/wall.py` | S3→S2：② 北移等墙 1 离开，④ 南移等墙 2 离开 |
 | `GRASP_OK` | B/C 的视觉/夹持确认 | S1 抓 A、S4 抓 B（均为连续帧确认） |

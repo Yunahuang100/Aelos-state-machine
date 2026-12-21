@@ -55,7 +55,7 @@ A_APPROACH_SEQ = []
 B_APPROACH_SEQ = []
 # S4→S6：中转区 180° 掉头。
 TURNAROUND_SEQ = []
-# S4→S6：返程直行 + 反向侧移，结束时机器人回到基地并面向 ID0。
+# S4→S6：返程直行 + 反向侧移，结束时机器人回到基地并面向起点码 5。
 RETURN_ROUTE_SEQ = []
 
 
@@ -73,7 +73,7 @@ def resolve_action(name):
     return name, 1
 
 
-# TODO(动作库)：S7 从「ID0 30cm」到「对接 5cm」还缺一段向前的接近动作。
+# TODO(动作库)：S7 从「起点码 5 的 30cm」到「对接 5cm」还缺一段向前的接近动作。
 # 现在 realign 只有 back_1s（后退），对接前没有前进，真机上会停在 30cm 等超时。
 # 确认充电坞是「红外引导自动吸附」还是「需要继续前进」后，把接近动作补进 S7。
 

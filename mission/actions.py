@@ -121,7 +121,7 @@ def reset_all(fsm, env):
 def begin_grasp_a(fsm, env):
     """S1 的 TICK：第一次先执行 C 的出舱/靠近 A 序列，然后每次尝试抓取。
 
-    用户确认的顺序是「营内确认 ID0 并启动，出舱后再抓 A」；
+    用户确认的顺序是「营内确认起点码 5 并启动，出舱后再抓 A」；
     因此 A 抓取放在 S1，不在 S0 里。靠近 A 只做一次，抓取失败重试时只重复合爪/抬臂。
     """
     if not fsm.flags.get("a_approach_done"):
