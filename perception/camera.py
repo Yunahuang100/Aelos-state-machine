@@ -24,13 +24,15 @@ DIST_MIN, DIST_MAX = 0.05, 2.0
 
 class Camera:
     def __init__(self, image_topic="/usb_cam_chest/image_raw",
-                 tag_topic="/chest/ar_pose_marker"):
+                 tag_topic="/chest/ar_pose_marker",
+                 head_topic="/usb_cam_head/image_raw"):
         self._lock = threading.Lock()
         self._frame = None
         self._tag = None           # (monotonic, {"id","dist","yaw"})
         self._bridge = None
         rospy.Subscriber(tag_topic, AlvarMarkers, self._on_tag, queue_size=1)
         rospy.Subscriber(image_topic, Image, self._on_img, queue_size=1)
+        rospy.Subscriber(head_topic, Image, self._on_head, queue_size=1)
 
     # ---------------------------------------------------------------- 图像
     def _on_img(self, msg):

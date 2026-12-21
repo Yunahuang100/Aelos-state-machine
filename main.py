@@ -110,9 +110,8 @@ def run_real():
 
     print("进入主循环（Ctrl+C 退出）。在营内等起点码 5，确认后启动并出舱抓 A。")
     while True:
-        frame = cam.read() if cam else None
         ts = marker.update(cam.read_tag() if cam else None)
-        ws = wall.update(frame) if wall else None
+        ws = wall.update(cam.read_head() if cam else None)
         env = fsm_env(ts, ws)
         fsm.tick(env)
         time.sleep(0.1)  # 10Hz；动作本身是阻塞的，不要再额外长 sleep
