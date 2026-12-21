@@ -145,9 +145,15 @@ def resume_track(fsm, env):
 
 
 def turn_back(fsm, env):
-    """S2 低电提前返航：原地掉头。"""
+    """S2 低电提前返航：原地掉头 180°。
+
+    12-21 真机实测：LeftTurn1s 单次约 45°（耗时 1.80s）。
+    单次转向有误差累积，靠固定步数凑精准 180° 不稳定（4 次会过、
+    3 次略欠）。返航只需转身往回走，随后靠循迹/视觉对准充电坞，
+    不依赖转身这一步精准。故取 LeftTurn1s x3，够用即可。
+    """
     fsm.say("电量不足，提前返航")
-    # TODO(动作库)：换成实测的 180° 掉头序列
+    fsm.do("LeftTurn1s", 3)
 
 
 def stop_and_align(fsm, env):
