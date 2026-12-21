@@ -20,7 +20,7 @@
 S0 识别起点码 5、启动 → S1 出舱抓 A → S2 去程（直行 + 看墙）
                    ↕ WALL_NEAR / WALL_LOST
                   S3 侧移过弯
-S2 看到中转码 1 → S5 放 A → S4 抓 B → S6 掉头返航 → S7 对接 → S8
+S2 看到中转码 1 → S5 放 A → S4 抓 B → S6 先对准返程朝向，再返航 → S7 对接 → S8
 异常/急停/摔倒 → S9
 ```
 
@@ -29,7 +29,8 @@ S2 看到中转码 1 → S5 放 A → S4 抓 B → S6 掉头返航 → S7 对接
 - **S1 抓 A 的顺序**：在营内确认起点码 5 并启动，出舱后再抓 A。
 - **S2/S3 不写死侧移步数**：S2 每个 `TICK` 向东走一步；`WALL_NEAR` 进入 S3，S3 每个 `TICK` 侧移一步，`WALL_LOST` 回 S2。
 - **S4 抓 B、S5 放 A**：S2 看到中转码 1 后先放 A，再转向 B 抓取。
-- **S6 返航**：C 的掉头/返程侧移动作序列完成后，等起点码 5，放 B、对接。
+- **S6 返航**：抓完 B 先由 C 的 `RETURN_PREP_SEQ` 退到返程线；S6 用 1 号码 yaw 小步对准朝西，对准后才执行不含转弯的 `RETURN_ROUTE_SEQ`，等起点码 5，放 B、对接。
+- S6 的 1 号码目标 yaw、转向符号和容差都在 `config/params.py`，标定完成前（`RETURN_ALIGN_CALIBRATED=False`）`main.py` 拒绝启动真机。
 - S3 仍承担新方案里的“绕墙”职责；旧的障碍绕行/丢线搜索状态已被替换。
 
 ## 30 秒上手（不需要机器人）
@@ -38,12 +39,12 @@ S2 看到中转码 1 → S5 放 A → S4 抓 B → S6 掉头返航 → S7 对接
 python main.py --demo     # 跑一遍完整的假任务：S0 → S8，打印每一次转移
 python main.py --check    # 转移表自检：孤立状态 / 非法出口 / 被屏蔽却写了行 / 安全转移漏覆盖……
 python main.py --table    # 从代码导出报告用的转移表到 docs/state_table.md
-python -m unittest discover -s tests -v   # 23 个离线用例
+python -m unittest discover -s tests -v   # 28 个离线用例
 ```
 
 新方案状态机逻辑（事件、优先级、转移表、TICK 超时、侧移重试）已经可以在电脑上验证。
 **真机主循环暂不启动**：当前仓库还缺 B 的 `perception/wall.py` 和 C 的四段动作序列
-（`A_APPROACH_SEQ`、`B_APPROACH_SEQ`、`TURNAROUND_SEQ`、`RETURN_ROUTE_SEQ`）；
+（`A_APPROACH_SEQ`、`B_APPROACH_SEQ`、`RETURN_PREP_SEQ`、`RETURN_ROUTE_SEQ`）；
 `main.py` 会列出缺失项并拒绝启动，避免用未标定动作指挥真机。
 
 ## 目录
@@ -73,7 +74,7 @@ aelos-moon-fsm/
     ├── state_table.md      自动导出的转移表（报告直接粘）
     ├── state_diagram.md    Mermaid 状态图（报告截图用）
     ├── state_diagram_20261221.png  新方案主状态图（起点码5/中转码1，报告可直接用）
-    ├── state_diagram_full_20261221.png  全量状态图（46 条转移，对照用）
+    ├── state_diagram_full_20261221.png  全量状态图（48 条转移，对照用）
     ├── state_diagram_mainflow.md  正文骨干图源码
     ├── architecture.md     分层与数据流
     ├── roles.md            分工与答辩题分配（需按 12/16 最新分工更新）
@@ -94,7 +95,7 @@ aelos-moon-fsm/
 **C 的动作序列（在 `arm/grasp.py`）**
 
 - `GRASP_SEQ`、`PLACE_SEQ`、`RETURN_SEQ`：已有实测耗时的旧动作链，仍作为占位基准。
-- 新方案待补：`A_APPROACH_SEQ`、`B_APPROACH_SEQ`、`TURNAROUND_SEQ`、`RETURN_ROUTE_SEQ`。
+- 新方案待补：`A_APPROACH_SEQ`、`B_APPROACH_SEQ`、`RETURN_PREP_SEQ`、`RETURN_ROUTE_SEQ`。
   这几项当前为空，动作层会打印 `[TODO-C]`，不会瞎走到真机。
 
 **超时/重试**
@@ -138,6 +139,7 @@ Row(S2, "TAG", lambda e: e.tag == P.TAG_TRANSFER_ID and e.loaded and e.dist <= P
 - 码距/停距、黄墙阈值、A/B HSV 仍需 B 用现场数据标定；当前 `TAG_STOP_DIST`、`WALL_*` 是占位值。
 - 动作耗时也不齐：`Box_move_left/right` 只有步幅，没有单步耗时；C 回填前，S3 相关超时不用于真机。
 - 语音：树莓派无 `espeak`、`aplay` 只有 HDMI；主控板自带播放动作尚未接入，当前播报会退回打印/TODO。
+- S6 的 1 号码目标 yaw / 转向符号还是占位；`RETURN_ALIGN_CALIBRATED=False` 时无法启动真机。B 抓取前的 90° 也还没有接入 B HSV 视觉闭环。
 - S2 的低电量“未载样才提前返航”沿用了旧规则；新流程从 S1 起已抱 A，这条分支在正常流程中不可达，
   低电策略需要下一轮与 B/C 一起定。
 

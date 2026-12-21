@@ -19,6 +19,8 @@ ACTION_LIB = {
     "box_forward_1s": ("BoxForward1s", 1, 4.11, "抱箱直行 1s · 2026-12-19实测"),
     "turn_left_small": ("turn003L", 1, 2.87, "左转约 3° · 2026-12-19实测"),
     "turn_right_small": ("turn003R", 1, 2.75, "右转约 3° · 2026-12-19实测"),
+    "box_turn_left_small": ("BoxTurn003L", 1, None, "抱箱左转约 3° · 耗时待 C 标定"),
+    "box_turn_right_small": ("BoxTurn003R", 1, None, "抱箱右转约 3° · 耗时待 C 标定"),
     "back_1s": ("Back1Run", 1, 6.32, "后退 · 2026-12-19实测"),
     # --- 侧移：单步约 2.6~2.7cm（已测步幅，单步耗时待 C 标定）---
     "box_side_left": ("Box_move_left", 1, None, "抱箱左移一步 · 步幅约2.6~2.7cm，耗时待测"),
@@ -53,9 +55,11 @@ RETURN_SEQ = ["put_down", "back_1s"]
 A_APPROACH_SEQ = []
 # S5→S4：A 放稳后转向/靠近 B；之后 GRASP_SEQ 单独执行。
 B_APPROACH_SEQ = []
-# S4→S6：中转区 180° 掉头。
-TURNAROUND_SEQ = []
-# S4→S6：返程直行 + 反向侧移，结束时机器人回到基地并面向起点码 5。
+# S4→S6：抓完 B 后抱箱后退到返程线（约 y=65）；不转向、不走返程。
+# S6 内再用 1 号码 yaw 小步闭环对准朝西。
+RETURN_PREP_SEQ = []
+# S6 对准完成后：返程直行 + 反向侧移，结束时回到基地并面向起点码 5。
+# 不要在这里写大角度转向；返程全程保持朝西，只直行/侧移。
 RETURN_ROUTE_SEQ = []
 
 

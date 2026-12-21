@@ -22,6 +22,14 @@ TAG_STOP_DIST = {
     "ID5": 0.30,   # 基地：起点/返程停下
 }
 
+# S6 返程航向闭环：用 1 号码 yaw 代替开环 90°/180° 转身。
+# TODO(B/A)：下面三个值必须由 B 实测后填写；“朝西时 1 号码的 yaw”、
+# 左右转方向符号、允许误差。标定完成前 main.py 会拒绝启动真机。
+RETURN_ALIGN_YAW_TARGET_DEG = 0.0     # 占位：机器人朝西时 1 号码的 yaw
+RETURN_ALIGN_YAW_TOL_DEG = 3.0        # 目标容差；B 实测后调整
+TURN_LEFT_INCREASES_YAW = True        # 占位：左转时 yaw 增大则为 True
+RETURN_ALIGN_CALIBRATED = False       # 标定完成后改成 True
+
 DOCK_DIST_M = 0.05           # 对接成功判定（或有充电信号时以信号为准）
 TAG_CONFIRM_FRAMES = 2       # 连续 N 帧识别结果一致才采信（防污损、反光误判）
 REALIGN_MAX_ROUNDS = 8       # 单次对接最多迭代几轮对准

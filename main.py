@@ -14,6 +14,7 @@ import argparse
 import sys
 import time
 
+from config import params as P
 from mission.fsm import FSM
 from mission.sim import FULL_MISSION, FALL_AND_RESET, GRASP_RETRY_EXHAUST, Clock, Sim
 
@@ -66,8 +67,8 @@ def run_real():
     rospy.init_node("aelos_fsm", anonymous=True)
 
     from arm import DryRunArm
-    from arm.grasp import (A_APPROACH_SEQ, B_APPROACH_SEQ, RETURN_ROUTE_SEQ,
-                           TURNAROUND_SEQ)
+    from arm.grasp import (A_APPROACH_SEQ, B_APPROACH_SEQ, RETURN_PREP_SEQ,
+                           RETURN_ROUTE_SEQ)
 
     try:
         from arm.ros_arm import RosArm as Arm  # 只有机器人上才有这两个 import
@@ -89,8 +90,10 @@ def run_real():
         missing.append("C：arm/grasp.py 的 A_APPROACH_SEQ（出舱到 A 前）")
     if not B_APPROACH_SEQ:
         missing.append("C：arm/grasp.py 的 B_APPROACH_SEQ（放 A 后转向/靠近 B）")
-    if not TURNAROUND_SEQ or not RETURN_ROUTE_SEQ:
-        missing.append("C：arm/grasp.py 的 TURNAROUND_SEQ / RETURN_ROUTE_SEQ（掉头、返程侧移）")
+    if not RETURN_PREP_SEQ or not RETURN_ROUTE_SEQ:
+        missing.append("C：arm/grasp.py 的 RETURN_PREP_SEQ / RETURN_ROUTE_SEQ（抓B后后退、返程直行/侧移）")
+    if not P.RETURN_ALIGN_CALIBRATED:
+        missing.append("B/A：1号码朝西 yaw 目标、容差、转向符号尚未标定（config/params.py）")
     if missing:
         print("新方案真机主循环暂不启动：以下输入/动作尚未提交，")
         print("直接跑会让状态机停在 S1/S2 或按空序列等待，不能当作联调成功。")
@@ -117,9 +120,9 @@ def run_real():
 
 def fsm_env(tag_state, wall_state=None):
     """把感知读数装成 Env。动作确认（grasp_ok/place_ok/dock_ok）仍需 B/C 接入。"""
-    from mission.state_defs import Env
+    from mission.state_defs import Env, return_heading_error, return_heading_ok
 
-    return Env(
+    env = Env(
         tag=tag_state.tag_id if tag_state.stable else None,
         dist=tag_state.dist,
         yaw=tag_state.yaw,
@@ -135,6 +138,10 @@ def fsm_env(tag_state, wall_state=None):
         #   dock_ok=充电信号 / GPIO 读桩
         # 这些值当前没有真实来源，不能填假数据；所以真机主循环还缺 B/C 两段实现。
     )
+    err = return_heading_error(env)
+    env.heading_error = 0.0 if err is None else err
+    env.heading_ok = return_heading_ok(env)
+    return env
 
 
 def main(argv=None):

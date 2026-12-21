@@ -4,13 +4,14 @@
 新方案（2026-12-20 起）：
     码导航 + 全程朝东 + ②④侧移过弯 + 摆 A 取 B。
     不再使用黑线循迹；S1 启动后抓 A，S5 放 A，S4 抓 B，S6 返航。
+    S6 内部先做“1号码 yaw 对准”（TICK/HEADING_OK），再跑返程动作；不新增状态编号。
 
 约定：
 1. 状态编号 S0~S9 与题目、报告完全一致，不许自行加状态。
 2. 事件优先级数字越小越优先；同优先级按 fsm.TABLE 里的书写顺序，先写先判。
 3. 屏蔽（MASK）= 该事件在这个状态里「不产生转移」，不是「丢弃」。
    所以被屏蔽的事件，不允许在 TABLE 里给这个状态写行（死代码）。
-4. TICK 是本项目唯一的周期步进事件：S1 抓 A、S2 向东直行、S3 侧移，
+4. TICK 是本项目唯一的周期步进事件：S1 抓 A、S2 向东直行、S3 侧移、S6 返程前小步转头，
    每个 tick 执行一步，直到视觉事件把状态带走。
 5. WALL_NEAR/WALL_LOST、TAG、GRASP_OK 等由 B 的感知层填写；
    动作耗时、超时和重试由 A 负责，参数未标定前不得直接真机跑全程。
@@ -51,6 +52,7 @@ PRIORITY = {
     "LOW_BAT": 1,    # 低电量
     "DONE": 2,       # 任务完成（保留给后续扩展，当前 S8 由 DOCK_OK 进入）
     "TAG": 3,        # 点位码（新方案使用 ID5 起点码 / ID1 中转码）
+    "HEADING_OK": 3, # S6 用 1 号码 yaw 判断已对准返程方向
     "GRASP_OK": 3,   # 视觉双帧确认：A 或 B 已夹紧
     "PLACE_OK": 3,   # 落点确认：A 已松开在区间内
     "DOCK_OK": 3,    # 充电信号 / 对接到位
@@ -138,6 +140,11 @@ class Env:
     dist: float = 99.0        # 米；99 = 没看到
     yaw: float = 0.0          # 度；码的偏角
 
+    # S6 返程航向：由 main.fsm_env() 用 1 号码 yaw 计算后填入。
+    # heading_error = 目标 yaw - 当前 yaw，范围 [-180,180)；正数表示需要增大 yaw。
+    heading_ok: bool = False
+    heading_error: float = 0.0
+
     # B 的黄墙判据：WALL_NEAR=正前方进入近距；WALL_LOST=近处这堵墙离开视野。
     # 具体 ratio/lower/bottom_touch/连续帧由 perception/wall.py 决定，不写进 TABLE。
     wall_near: bool = False
@@ -147,3 +154,27 @@ class Env:
     grasp_ok: bool = False
     place_ok: bool = False
     dock_ok: bool = False
+
+
+def normalize_angle(angle: float) -> float:
+    """把角度归一化到 [-180, 180)。"""
+    return ((angle + 180.0) % 360.0) - 180.0
+
+
+def return_heading_error(env: "Env") -> Optional[float]:
+    """返回 1 号码 yaw 距“朝西目标”的误差；看不到 1 号码时返回 None。
+
+    误差 = target - current，范围 [-180,180)。
+    TICK 动作按误差符号选择小步转向，具体左右方向由 B 的实测符号决定。
+    """
+    if env.tag != P.TAG_TRANSFER_ID:
+        return None
+    if P.RETURN_ALIGN_YAW_TARGET_DEG is None:
+        return None
+    return normalize_angle(P.RETURN_ALIGN_YAW_TARGET_DEG - env.yaw)
+
+
+def return_heading_ok(env: "Env") -> bool:
+    """S6：1 号码 yaw 是否进入允许误差。"""
+    err = return_heading_error(env)
+    return err is not None and abs(err) <= P.RETURN_ALIGN_YAW_TOL_DEG

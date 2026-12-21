@@ -11,7 +11,7 @@
 | 主责 | 状态机 S0–S9、转移表、优先级、超时重试、系统集成、仓库管理 | ArUco 码、黄墙判据、A/B HSV、场地与贴码标定 | 动作封装与标定、抓 A/放 A/抓 B、返程动作、语音、真机联调、报告统稿 |
 | 代码归属 | `mission/fsm.py`、`mission/state_defs.py`、`mission/actions.py`、`main.py`、`tests/` | `perception/*.py`、`tools/` 标定脚本、`docs/perception/`、`config/params.py`（与 A 共同确认） | `arm/grasp.py` 动作序列、`bridge/speech.py`、`docs/ai_log/` 归档 |
 | 已完成 | 旧版状态机与测试；场地方案与码导航路线；动作库刷入及前期动作测试；GitHub 主分支维护 | 码/墙标定文档与 `tag_calib.py`；码识别距离初测 | 完整动作库刷入；下蹲/挥手/`BoxForward1s`/`FastForward1s`/`turn010L`/`GrabCube2` 实测；侧移步幅测量 |
-| 接下来 | 新方案状态机联调；接 B 的 `WALL_NEAR/WALL_LOST` 和 C 的动作序列；更新报告状态机章节 | 5号/1号 4.4cm 码 40/60/80/100cm 读数、停距与 yaw；`perception/wall.py` 运行时模块；A/B HSV | `A_APPROACH_SEQ`、`B_APPROACH_SEQ`、`TURNAROUND_SEQ`、`RETURN_ROUTE_SEQ`；语音；全程连跑 3 次；报告统稿 |
+| 接下来 | 新方案状态机联调；接 B 的 `WALL_NEAR/WALL_LOST` 和 C 的动作序列；S6 返程对准的 1 号码 yaw 标定；更新报告状态机章节 | 5号/1号 4.4cm 码 40/60/80/100cm 读数、停距与 yaw；1 号码朝西目标 yaw/转向符号；`perception/wall.py` 运行时模块；A/B HSV | `A_APPROACH_SEQ`、`B_APPROACH_SEQ`、`RETURN_PREP_SEQ`、`RETURN_ROUTE_SEQ`；语音；全程连跑 3 次；报告统稿 |
 
 **交叉协作**：场地坐标和主要尺寸是 A 与 C 一起测的；A 在 C 正式接手前做过完整动作库刷入、6 个动作测试和侧移步幅测量，这些前期支持写进各自报告，但主责归 C。B 使用 A/C 的场地数据做后续标定。
 

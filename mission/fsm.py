@@ -104,7 +104,7 @@ TABLE: List[Row] = [
     # ------------------------------------------------ S4 抓 B（S5→S4 之后）
     Row(S4, "FALL", lambda e: e.fall, S9, "stop_fold", "抓 B 中摔倒：收臂、静止"),
     Row(S4, "ESTOP", lambda e: e.estop, S9, "stop_fold", "抓 B 中急停 / 堵转"),
-    Row(S4, "GRASP_OK", lambda e: e.grasp_ok and e.prev_state == S5, S6, "grasp_b_return", "视觉双帧确认 B 已夹紧 → 掉头/返航，开始返程"),
+    Row(S4, "GRASP_OK", lambda e: e.grasp_ok and e.prev_state == S5, S6, "grasp_b_return", "视觉双帧确认 B 已夹紧 → S6 先退到返程线，再用 1 号码 yaw 对准"),
     Row(S4, "TIMEOUT", lambda e: e.retry >= RETRY_LIMIT[S4], S9, "say_grasp_fail", "重抓 B 3 次仍失败 → 停机"),
     Row(S4, "TIMEOUT", lambda e: e.t > TIMEOUT_S[S4], S4, "regrasp_b", "60s 未确认：重抓 B，retry+1"),
 
@@ -116,12 +116,15 @@ TABLE: List[Row] = [
     Row(S5, "TIMEOUT", lambda e: e.t > TIMEOUT_S[S5], S5, "replace_a", "25s 未成功：微调后重试，retry+1"),
 
     # ------------------------------------------------ S6 返航
-    # S4→S6 的动作按 C 标定的序列完成 180° 掉头 + 返程直行/反向侧移；
-    # 这里等回到起点、看到起点码 5 后放下 B 并对准充电坞。
+    # S4→S6 的动作只负责退到返程线；S6 内先用 1 号码 yaw 闭环对准朝西，
+    # 对准后才执行 RETURN_ROUTE_SEQ；返程路线不再转弯。
+    # 然后等回到起点、看到起点码 5 后放下 B 并对准充电坞。
     Row(S6, "FALL", lambda e: e.fall, S9, "stop_fold", "返航中摔倒"),
     Row(S6, "ESTOP", lambda e: e.estop, S9, "stop_fold", "返航中急停 / 堵转"),
-    Row(S6, "TAG", lambda e: e.tag == P.TAG_START_ID and e.dist <= P.TAG_STOP_DIST["ID5"], S7, "deliver_at_start", "回到起点：有载放 B、空载直接对准（不许空放/谎报）"),
-    Row(S6, "TIMEOUT", lambda e: e.t > TIMEOUT_S[S6], S9, "say_timeout", "返航 180s 兜底"),
+    Row(S6, "HEADING_OK", lambda e: not e.flags.get("return_route_started") and e.heading_ok, S6, "start_return_route", "1号码 yaw 进入容差 → 开始返程路线"),
+    Row(S6, "TAG", lambda e: e.flags.get("return_route_started") and e.tag == P.TAG_START_ID and e.dist <= P.TAG_STOP_DIST["ID5"], S7, "deliver_at_start", "返程路线已开始且看到起点码 5 到停距 → 放 B、对接"),
+    Row(S6, "TIMEOUT", lambda e: e.t > TIMEOUT_S[S6], S9, "say_timeout", "返程准备/返程 180s 兜底"),
+    Row(S6, "TICK", lambda e: not e.flags.get("return_route_started") and not e.heading_ok, S6, "align_return_step", "返程前每个 tick 用 1 号码 yaw 小步对准；对准后 HEADING_OK"),
 
     # ------------------------------------------------ S7 充电对接（B 已在进 S7 时放到起点）
     Row(S7, "FALL", lambda e: e.fall, S9, "stop_fold", "对接中摔倒"),

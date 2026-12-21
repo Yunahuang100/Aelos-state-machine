@@ -10,11 +10,13 @@
 import os
 import sys
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from arm.grasp import resolve_action  # noqa: E402
+from config import params as P  # noqa: E402
 from mission.fsm import FSM  # noqa: E402
 from mission.sim import (  # noqa: E402
     FALL_AND_RESET,
@@ -36,6 +38,9 @@ from mission.state_defs import (  # noqa: E402
     S8,
     S9,
     TIMEOUT_S,
+    Env,
+    return_heading_error,
+    return_heading_ok,
 )
 
 
@@ -141,6 +146,58 @@ class TestMissionFlow(unittest.TestCase):
         self.assertEqual(fsm.flags.get("out_sides"), 1)
 
 
+class TestReturnAlignment(unittest.TestCase):
+    """S6 返程前必须先用 1 号码 yaw 对准，不能盲转 180°/90°。"""
+
+    def test_s6_turns_one_small_step_until_heading_ok(self):
+        fsm, sim, arm = build_with_arm()
+        sim.run(FULL_MISSION[:11])  # 抓 B 确认后进入 S6
+        self.assertEqual(fsm.state, S6)
+
+        sim.step(tag=1, heading_ok=False, heading_error=10.0)
+        do_calls = [name for kind, name in arm.calls if kind == "do"]
+        self.assertIn("box_turn_left_small", do_calls)
+        self.assertFalse(fsm.flags.get("return_route_started"))
+        self.assertEqual(fsm.state, S6)
+
+        sim.step(tag=1, heading_ok=True)
+        self.assertTrue(fsm.flags.get("return_route_started"))
+        self.assertEqual(fsm.history[-1]["action"], "start_return_route")
+        self.assertEqual(fsm.state, S6)
+
+    def test_s6_ignores_start_code_before_return_route_started(self):
+        fsm, sim = build()
+        sim.run(FULL_MISSION[:11])
+        self.assertEqual(fsm.state, S6)
+        sim.step(tag=5, dist=0.20)
+        self.assertEqual(fsm.state, S6, "返程路线没开始前，看到 5 号码也不能进 S7")
+        self.assertFalse(fsm.flags.get("return_route_started"))
+
+    def test_s6_heading_timeout_goes_s9(self):
+        fsm, sim = build()
+        sim.run(FULL_MISSION[:11])
+        sim.step(tag=1, heading_ok=False, heading_error=10.0)
+        sim.clock.t += TIMEOUT_S[S6] + 1.0
+        sim.step(tag=1, heading_ok=False, heading_error=10.0)
+        self.assertEqual(fsm.state, S9, "1 号码一直未对准时必须超时进 S9")
+
+    def test_heading_error_wraps_at_180_boundary(self):
+        with mock.patch.object(P, "RETURN_ALIGN_YAW_TARGET_DEG", 0.0):
+            self.assertTrue(return_heading_ok(Env(tag=1, yaw=359.0)))
+            self.assertTrue(return_heading_ok(Env(tag=1, yaw=1.0)))
+            self.assertFalse(return_heading_ok(Env(tag=1, yaw=5.0)))
+            self.assertFalse(return_heading_ok(Env(tag=5, yaw=0.0)))
+            self.assertAlmostEqual(return_heading_error(Env(tag=1, yaw=359.0)), 1.0)
+
+    def test_turn_direction_follows_calibrated_sign(self):
+        with mock.patch.object(P, "TURN_LEFT_INCREASES_YAW", False):
+            fsm, sim, arm = build_with_arm()
+            sim.run(FULL_MISSION[:11])
+            sim.step(tag=1, heading_ok=False, heading_error=10.0)
+            do_calls = [name for kind, name in arm.calls if kind == "do"]
+            self.assertIn("box_turn_right_small", do_calls)
+
+
 class TestSafety(unittest.TestCase):
     def test_fall_goes_to_s9_and_reset_returns(self):
         fsm, sim = build()
@@ -228,6 +285,7 @@ class TestActionNames(unittest.TestCase):
     def test_semantic_names_resolve_to_lua_actions(self):
         self.assertEqual(resolve_action("grab_slow"), ("GrabCube1", 1))
         self.assertEqual(resolve_action("box_side_left"), ("Box_move_left", 1))
+        self.assertEqual(resolve_action("box_turn_left_small"), ("BoxTurn003L", 1))
         self.assertEqual(resolve_action("挥手"), ("挥手", 1))
 
     def test_a_and_b_grasps_call_grasp_sequence(self):
