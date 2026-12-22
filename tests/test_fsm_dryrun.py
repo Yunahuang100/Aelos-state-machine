@@ -344,6 +344,15 @@ class TestWallPhase(unittest.TestCase):
             lost = wall.update_ratio(0.10)
         self.assertTrue(lost.lost)
 
+    def test_wall2_near_threshold_is_lower(self):
+        self.assertLess(P.WALL_NEAR_RATIO_2, P.WALL_NEAR_RATIO)
+        wall = WallDetector()
+        wall.set_near_ratio(P.WALL_NEAR_RATIO_2)
+        near = None
+        for _ in range(3):
+            near = wall.update_ratio(P.WALL_NEAR_RATIO_2 + 0.01)
+        self.assertTrue(near.near)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

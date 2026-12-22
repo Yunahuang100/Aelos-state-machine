@@ -144,16 +144,34 @@ def run_real(after_a=False):
     else:
         print("进入主循环（Ctrl+C 退出）。在营内等起点码 5，确认后启动并出舱抓 A。")
 
+    last_status = 0.0
     while True:
         ts = marker.update(cam.read_tag() if cam else None)
-        # 抱箱姿势下侧移阈值按阶段切换：第1次 0.18，第2次 0.13。
-        # out_sides 在 S3 结束时才 +1，因此第1次侧移时取 0.18，第2次取 0.13。
+        # 抱箱姿势下墙阈值按阶段切换：
+        #   out_sides=0：墙1前 near 0.30 / 第1次侧移 lost 0.18；
+        #   out_sides>=1：墙2前 near 0.20（临时）/ 第2次侧移 lost 0.13。
+        out_sides = fsm.flags.get("out_sides", 0)
+        if getattr(P, "WALL_NEAR_RATIO_2", None) is not None:
+            world_near = P.WALL_NEAR_RATIO_2 if out_sides >= 1 else P.WALL_NEAR_RATIO
+            wall.set_near_ratio(world_near)
         if getattr(P, "WALL_LOST_RATIO_2", None) is not None:
-            lost_ratio = P.WALL_LOST_RATIO_2 if fsm.flags.get("out_sides", 0) >= 1 else P.WALL_LOST_RATIO
+            lost_ratio = P.WALL_LOST_RATIO_2 if out_sides >= 1 else P.WALL_LOST_RATIO
             wall.set_lost_ratio(lost_ratio)
         ws = wall.update(cam.read_head() if cam else None)
         env = fsm_env(ts, ws)
         fsm.tick(env)
+        if after_a:
+            now = time.monotonic()
+            if now - last_status >= 1.0:
+                print("  [去程] S%d wall=%.3f near=%s lost=%s tag=%s dist=%.2f" % (
+                    fsm.state,
+                    float(getattr(ws, "ratio", 0.0)),
+                    bool(getattr(ws, "near", False)),
+                    bool(getattr(ws, "lost", False)),
+                    ts.tag_id if ts.stable else None,
+                    ts.dist,
+                ))
+                last_status = now
         if after_a and fsm.state in (S5, S9):
             print("-" * 60)
             if fsm.state == S5:

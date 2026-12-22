@@ -39,7 +39,7 @@ S2 看到中转码 1 → S5 放 A → S4 抓 B → S6 先对准返程朝向，�
 python main.py --demo     # 跑一遍完整的假任务：S0 → S8，打印每一次转移
 python main.py --check    # 转移表自检：孤立状态 / 非法出口 / 被屏蔽却写了行 / 安全转移漏覆盖……
 python main.py --table    # 从代码导出报告用的转移表到 docs/state_table.md
-python -m unittest discover -s tests -v   # 46 个离线用例
+python -m unittest discover -s tests -v   # 47 个离线用例
 ```
 
 新方案状态机逻辑（事件、优先级、转移表、TICK 超时、侧移重试）已经可以在电脑上验证。
@@ -57,7 +57,7 @@ python3 main.py --after-a
 ```
 
 - 状态机直接从 S2 开始，`loaded=True`；
-- 使用 B 的头部相机墙判据，阈值按抱箱姿势切换：near 0.30、第 1 次 lost 0.18、第 2 次 lost 0.13；
+- 使用 B 的头部相机墙判据，阈值按抱箱姿势和阶段切换：墙1前 near 0.30、墙2前 near 0.20（临时）、第 1 次 lost 0.18、第 2 次 lost 0.13；
 - 到 1 号码停距内进入 S5，但**不执行放 A**，脚本立即结束，由人工接管；
 - 该模式跳过 S0/S1，不走起点码 5 和抓 A 流程；只用于去程分段调试。
 

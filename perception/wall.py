@@ -4,9 +4,10 @@
 状态机只认 WallState.near / .lost，不关心图像怎么算。
 
 判据（头部相机 /usb_cam_head/image_raw，full = 黄色像素占整幅比例）：
-    WALL_NEAR : full > WALL_NEAR_RATIO 连续 N 帧  → S2 进入侧移
+    WALL_NEAR : full > 当前直行阈值 连续 N 帧     → S2 进入侧移
     WALL_LOST : full < 当前侧移阈值 连续 N 帧     → S3 结束侧移
-    当前侧移阈值由 main.py 按 out_sides 切换：第 1 次 0.18，第 2 次 0.13。
+    main.py 会按 out_sides 切换：墙1前 near 0.30；墙2前 near 0.20（临时）；
+    第 1 次侧移 lost 0.18，第 2 次侧移 lost 0.13。
 
 为什么不判 ratio == 0 / lower / bottom_touch：
     · 实测过墙后 ratio 不归零（0.20~0.37），只能用「谷底」阈值；
@@ -72,6 +73,13 @@ class WallDetector:
         h, w = mask.shape[:2]
         ratio = float(cv2.countNonZero(mask)) / float(h * w)
         return self.update_ratio(ratio)
+
+    def set_near_ratio(self, ratio: float) -> None:
+        """切换当前直行阶段的 WALL_NEAR 阈值；换阈值时清掉旧计数。"""
+        ratio = float(ratio)
+        if ratio != self.near_ratio:
+            self.near_ratio = ratio
+            self._above = 0
 
     def set_lost_ratio(self, ratio: float) -> None:
         """切换当前侧移的 WALL_LOST 阈值；换阈值时清掉旧计数，避免跨阶段误判。"""

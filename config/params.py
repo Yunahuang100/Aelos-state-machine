@@ -77,7 +77,8 @@ LOW_BAT_RETURN = 0.25        # 低于此值且未载样 → 提前返航
 # 遮挡头部相机下半画面 → full 整体从 ~0.55 掉到 ~0.30。
 # 「手臂放下时」标定的 0.45 / 0.20 在抱箱姿势下不适用 → 改为下面这组。
 # （旧的头部静态标定数据见 docs/perception/03_wall_criteria.md）
-WALL_NEAR_RATIO = 0.30       # 抱箱姿势直走停（BoxForward1s，实测 6 步到 0.30 停）
+WALL_NEAR_RATIO = 0.30       # 第 1 次直走（墙1前）停（BoxForward1s，实测 6 步到 0.30 停）
+WALL_NEAR_RATIO_2 = 0.20      # 临时：第 2 次直走（墙2前）用，0.30 会撞墙2，先降这里；B 需按墙2前 full 重测
 WALL_LOST_RATIO = 0.18       # 第 1 次侧移（左，Box_move_left）停：full < 0.18
 WALL_LOST_RATIO_2 = 0.13     # 第 2 次侧移（右，Box_move_right）停：full < 0.13；A 按 out_sides 取
 WALL_LOST_FRAMES = 3         # 连续 N 帧确认（≈0.1s @30fps）；实测噪声 σ=0.003 / 0.0002
