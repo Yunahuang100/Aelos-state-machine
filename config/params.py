@@ -26,6 +26,38 @@ DOCK_DIST_M = 0.05           # 对接成功判定（或有充电信号时以信�
 TAG_CONFIRM_FRAMES = 2       # 连续 N 帧识别结果一致才采信（防污损、反光误判）
 REALIGN_MAX_ROUNDS = 8       # 单次对接最多迭代几轮对准
 
+# ---------------- A/B 物块颜色 & 对准（B 的感知） ----------------
+
+# A/B 物块 HSV（OpenCV：H 0–179，S 0–255，V 0–255）
+# 2026-12-21 实测：A 绿 H 46 [38..70] S 255 V 102；B 橙 H 29 [14..30] S 69 V 113
+# 2026-12-21 实测黄墙 H33/S87/V122 与 B 橙块 H29/S69/V113 重叠 → HSV 分不开；
+# 改用「只看画面下方」的 ROI（墙在上方）把黄墙误检切掉。
+BLOCK_HSV = {
+    "A": (40, 200, 70, 80, 255, 160),   # 绿（S 下限 200：绿块 S=255）
+    "B": (10, 45, 85, 30, 160, 240),    # 橙（H 上限 30：避开墙 H=33）
+}
+BLOCK_ROI_TOP = 0.55         # 只统计 y >= 55% 的画面（墙在上方、物块在下方）
+
+# 看到物块的最小颜色面积（占整幅）。
+# B 的黄墙残片误检约 0.005~0.006；真 B 方块在画面里远大于此（此前实测 0.30）。
+# 按物块分别设：A 保持 0.004；B 提到 0.012 把黄墙残片切掉。
+BLOCK_MIN_AREA = {"A": 0.004, "B": 0.012}
+BLOCK_CONFIRM_FRAMES = 3     # 连续 N 帧才 stable
+B_CENTER_TOL = 0.12          # 物块重心偏离画面中心 < 此值 → centered（正前方）
+
+# 抓 / 放 的视觉确认阈值（待 B 用「夹住 / 放下」两态实测回填；None = 未标定）
+GRASP_MIN_AREA = None        # 夹住时颜色面积下限
+PLACE_MAX_AREA = None        # 放下后颜色面积上限
+PLACE_MIN_CY = None          # 放下后重心 y 下限
+
+# 码的 yaw 目标（度）：机器人在判据检查时的姿态下实测（None = 未标定，YawAligner 会停用）
+TAG_YAW_TARGET = {
+    "ID1": None,   # 机器人朝西、面对 1 号时的 yaw
+    "ID5": None,   # 机器人朝东、面对 5 号时的 yaw
+}
+YAW_TOL_DEG = 5.0            # 允许偏差（建议 ±3~5°）
+YAW_CONFIRM_FRAMES = 3       # 连续 N 帧在容差内才算 aligned
+
 # ---------------- 电量 ----------------
 
 LOW_BAT_NO_GO = 0.30         # 低于此值不出坞
@@ -33,11 +65,16 @@ LOW_BAT_RETURN = 0.25        # 低于此值且未载样 → 提前返航
 
 # ---------------- 黄墙 / 侧移过弯 ----------------
 
-# B 的 03_wall_criteria.md 实测（头部相机，full = 黄色像素占整幅比例）：
-WALL_NEAR_RATIO = 0.45       # 准备侧移：墙1 前 0.557、墙2 前 ≈0.50
-WALL_LOST_RATIO = 0.20       # 近处墙离开视野：侧移谷底 0.147（墙1）/ 0.134（墙2）
+# 2026-12-22 实测：使用 BoxForward1s / Box_move_left 时手臂抬成抱箱姿势，
+# 遮挡头部相机下半画面 → full 整体从 ~0.55 掉到 ~0.30。
+# 「手臂放下时」标定的 0.45 / 0.20 在抱箱姿势下不适用 → 改为下面这组。
+# （旧的头部静态标定数据见 docs/perception/03_wall_criteria.md）
+WALL_NEAR_RATIO = 0.30       # 抱箱姿势直走停（BoxForward1s，实测 6 步到 0.30 停）
+WALL_LOST_RATIO = 0.18       # 第 1 次侧移（左，Box_move_left）停：full < 0.18
+WALL_LOST_RATIO_2 = 0.13     # 第 2 次侧移（右，Box_move_right）停：full < 0.13；A 按 out_sides 取
 WALL_LOST_FRAMES = 3         # 连续 N 帧确认（≈0.1s @30fps）；实测噪声 σ=0.003 / 0.0002
 # 不能判 ratio == 0：过墙后 ratio 仍有 0.20~0.37；lower≈1、touch 全程=1（饱和）
+# 备注：FastForward1s 速度快、不稳；BoxForward1s 较稳但起手抬臂、行走右偏。
 
 # ② 侧移约 40.25cm、④ 侧移约 45.25cm；Box_move_left 实测步幅约 2.6~2.7cm/次。
 # 24 步是给视觉判据留余量的结构上限，不是最终标定值；C 实测单步耗时后回填相关超时。
