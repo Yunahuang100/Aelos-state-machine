@@ -18,6 +18,7 @@ sys.path.insert(0, ROOT)
 from arm.grasp import resolve_action  # noqa: E402
 from config import params as P  # noqa: E402
 from mission.fsm import FSM  # noqa: E402
+from perception.wall import WallDetector  # noqa: E402
 from mission.sim import (  # noqa: E402
     FALL_AND_RESET,
     FULL_MISSION,
@@ -300,6 +301,48 @@ class TestActionNames(unittest.TestCase):
         sim.step(tag=5, bat=0.90)
         sim.step()  # S1 TICK
         self.assertIn("grab_slow", [name for kind, name in arm.calls if kind == "do"])
+
+
+class TestAfterADebug(unittest.TestCase):
+    def test_debug_entry_starts_s2_loaded(self):
+        fsm = FSM(initial_state=S2, initial_loaded=True)
+        self.assertEqual(fsm.state, S2)
+        self.assertTrue(fsm.loaded)
+
+    def test_stop_at_transfer_skips_place_a(self):
+        clock = Clock()
+        arm = RecArm()
+        fsm = FSM(now=clock, arm=arm, initial_state=S2, initial_loaded=True)
+        fsm.flags["stop_at_transfer"] = True
+        fsm.flags["out_sides"] = 2
+        sim = Sim(fsm, clock)
+        sim.step(tag=P.TAG_TRANSFER_ID, dist=0.10)
+        self.assertEqual(fsm.state, S5)
+        self.assertEqual(arm.calls, [], "调试入口到中转区后不应执行放A或走动动作")
+
+    def test_without_stop_flag_place_a_still_runs(self):
+        clock = Clock()
+        arm = RecArm()
+        fsm = FSM(now=clock, arm=arm, initial_state=S2, initial_loaded=True)
+        fsm.flags["out_sides"] = 2
+        sim = Sim(fsm, clock)
+        sim.step(tag=P.TAG_TRANSFER_ID, dist=0.10)
+        self.assertEqual(fsm.state, S5)
+        self.assertIn(("do", "put_down"), arm.calls)
+
+
+class TestWallPhase(unittest.TestCase):
+    def test_lost_threshold_switches_and_resets_counter(self):
+        wall = WallDetector()
+        for _ in range(2):
+            self.assertFalse(wall.update_ratio(0.15).lost)
+        wall.set_lost_ratio(P.WALL_LOST_RATIO_2)
+        self.assertFalse(wall.update_ratio(0.15).lost,
+                         "切换到第二轮阈值后应清掉旧计数，0.15 不满足 <0.13")
+        lost = None
+        for _ in range(3):
+            lost = wall.update_ratio(0.10)
+        self.assertTrue(lost.lost)
 
 
 if __name__ == "__main__":

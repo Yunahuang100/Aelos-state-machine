@@ -39,19 +39,33 @@ S2 看到中转码 1 → S5 放 A → S4 抓 B → S6 先对准返程朝向，�
 python main.py --demo     # 跑一遍完整的假任务：S0 → S8，打印每一次转移
 python main.py --check    # 转移表自检：孤立状态 / 非法出口 / 被屏蔽却写了行 / 安全转移漏覆盖……
 python main.py --table    # 从代码导出报告用的转移表到 docs/state_table.md
-python -m unittest discover -s tests -v   # 28 个离线用例
+python -m unittest discover -s tests -v   # 46 个离线用例
 ```
 
 新方案状态机逻辑（事件、优先级、转移表、TICK 超时、侧移重试）已经可以在电脑上验证。
-**真机主循环暂不启动**：当前仓库还缺 B 的 `perception/wall.py` 和 C 的四段动作序列
-（`A_APPROACH_SEQ`、`B_APPROACH_SEQ`、`RETURN_PREP_SEQ`、`RETURN_ROUTE_SEQ`）；
-`main.py` 会列出缺失项并拒绝启动，避免用未标定动作指挥真机。
+**完整真机主循环仍被缺项保护拦住**：C 的 `RETURN_ROUTE_SEQ` 还没有回填，S6 的 1 号码 yaw
+标定也未完成；B 的墙感知和部分感知/测试脚本已提交。`main.py` 会列出缺失项并拒绝启动，
+避免用未标定动作指挥真机。
+
+### 分段调试：假定已经抓取 A，走到中转区
+
+只验证去程 S2/S3 到 1 号码，不需要先完成抓 A、放 A 或返程：
+
+```bash
+# 机器人需在起点、朝东，A 已夹紧；运行中按提示确认后再开始
+python3 main.py --after-a
+```
+
+- 状态机直接从 S2 开始，`loaded=True`；
+- 使用 B 的头部相机墙判据，阈值按抱箱姿势切换：near 0.30、第 1 次 lost 0.18、第 2 次 lost 0.13；
+- 到 1 号码停距内进入 S5，但**不执行放 A**，脚本立即结束，由人工接管；
+- 该模式跳过 S0/S1，不走起点码 5 和抓 A 流程；只用于去程分段调试。
 
 ## 目录
 
 ```text
 aelos-moon-fsm/
-├── main.py                 入口：--demo / --check / --table / 真机主循环（有缺项保护）
+├── main.py                 入口：--demo / --check / --table / --after-a / 真机主循环（有缺项保护）
 ├── mission/
 │   ├── state_defs.py       ★ 定义层：状态 / 事件 / 优先级 / 屏蔽矩阵 / 超时 / Env
 │   ├── fsm.py              ★ 逻辑层：TABLE 唯一事实源 + 引擎（一次 tick 只走一条）

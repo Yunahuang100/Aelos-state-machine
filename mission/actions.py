@@ -167,7 +167,14 @@ def end_side_out(fsm, env):
 
 
 def begin_place_a(fsm, env):
-    """S2→S5：进入放置状态就执行第一次放置（不能等 25s 超时后才动作）。"""
+    """S2→S5：进入放置状态就执行第一次放置（不能等 25s 超时后才动作）。
+
+    调试模式 stop_at_transfer 下只进入 S5、不执行 PLACE_SEQ，
+    由 main.py 立刻停下交给人工接管；正常任务不设置该标记。
+    """
+    if fsm.flags.get("stop_at_transfer"):
+        print("    [调试] 已到中转区，停在该位置等待人工接管（不执行放 A）")
+        return
     _run(fsm, PLACE_SEQ)
 
 

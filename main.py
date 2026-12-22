@@ -17,6 +17,7 @@ import time
 from config import params as P
 from mission.fsm import FSM
 from mission.sim import FULL_MISSION, FALL_AND_RESET, GRASP_RETRY_EXHAUST, Clock, Sim
+from mission.state_defs import S2, S5, S9
 
 
 def run_demo():
@@ -57,11 +58,12 @@ def run_table():
     return export_state_table.main([])
 
 
-def run_real():
+def run_real(after_a=False):
     """真机主循环骨架。
 
-    新方案需要 B 的 perception/wall.py（WALL_NEAR/WALL_LOST）和 C 的四段动作序列。
-    缺任何一项时直接拒绝启动，避免拿着未标定的状态机去指挥真机。
+    after_a=True 是分段调试入口：假定机器人已经抓住 A，直接从 S2 去程导航开始，
+    只检查到中转区的必需项（B 的墙感知、相机和 A 码读取），到 S5 后不执行放 A，
+    交给人工接管。正常任务仍从 S0 启动，缺项保护保持原样。
     """
     import rospy
     rospy.init_node("aelos_fsm", anonymous=True)
@@ -70,9 +72,11 @@ def run_real():
     from arm.grasp import (A_APPROACH_SEQ, B_APPROACH_SEQ, RETURN_PREP_SEQ,
                            RETURN_ROUTE_SEQ)
 
+    real_arm = True
     try:
         from arm.ros_arm import RosArm as Arm  # 只有机器人上才有
     except ImportError:
+        real_arm = False
         print("没有找到 arm.ros_arm：现在跑的是空壳模式，语音播报不会生效。")
         Arm = DryRunArm
     try:
@@ -88,34 +92,75 @@ def run_real():
     except ImportError:
         WallDetector = None
         missing.append("B：perception/wall.py（WALL_NEAR / WALL_LOST）")
-    if not A_APPROACH_SEQ:
-        missing.append("C：arm/grasp.py 的 A_APPROACH_SEQ（出舱到 A 前）")
-    if not B_APPROACH_SEQ:
-        missing.append("C：arm/grasp.py 的 B_APPROACH_SEQ（放 A 后转向/靠近 B）")
-    if not RETURN_PREP_SEQ or not RETURN_ROUTE_SEQ:
-        missing.append("C：arm/grasp.py 的 RETURN_PREP_SEQ / RETURN_ROUTE_SEQ（抓B后后退、返程直行/侧移）")
-    if not P.RETURN_ALIGN_CALIBRATED:
-        missing.append("B/A：1号码朝西 yaw 目标、容差、转向符号尚未标定（config/params.py）")
+
+    if after_a:
+        # 分段调试：跳过抓A/放A/返程，只检查去程导航必需的感知和真机动作层。
+        if Camera is None or not hasattr(Camera, "read_head"):
+            missing.append("B：perception/camera.py 缺少头部相机读取 read_head()")
+        if WallDetector is None or not hasattr(WallDetector, "set_lost_ratio"):
+            missing.append("B：perception/wall.py 缺少按侧移阶段切换 WALL_LOST 阈值的接口")
+        if not real_arm:
+            missing.append("真机动作层：arm/ros_arm.py 未加载，不能执行真实行走")
+    else:
+        if not A_APPROACH_SEQ:
+            missing.append("C：arm/grasp.py 的 A_APPROACH_SEQ（出舱到 A 前）")
+        if not B_APPROACH_SEQ:
+            missing.append("C：arm/grasp.py 的 B_APPROACH_SEQ（放 A 后转向/靠近 B）")
+        if not RETURN_PREP_SEQ or not RETURN_ROUTE_SEQ:
+            missing.append("C：arm/grasp.py 的 RETURN_PREP_SEQ / RETURN_ROUTE_SEQ（抓B后后退、返程直行/侧移）")
+        if not P.RETURN_ALIGN_CALIBRATED:
+            missing.append("B/A：1号码朝西 yaw 目标、容差、转向符号尚未标定（config/params.py）")
+
     if missing:
         print("新方案真机主循环暂不启动：以下输入/动作尚未提交，")
         print("直接跑会让状态机停在 S1/S2 或按空序列等待，不能当作联调成功。")
         for item in missing:
             print("  - " + item)
-        print("请先运行 python main.py --check / --demo；B、C 提交后再接真机。")
+        if after_a:
+            print("本次是 --after-a 去程调试；先补 B 的感知/相机和真机动作层。")
+        else:
+            print("请先运行 python main.py --check / --demo；B、C 提交后再接真机。")
         return 2
 
     arm = Arm()
-    fsm = FSM(arm=arm)
+    if after_a:
+        # 假定已经抓到 A：跳过 S0/S1，直接进入 S2；到达 S5 后由本脚本人工接管。
+        fsm = FSM(arm=arm, initial_state=S2, initial_loaded=True)
+        fsm.flags["stop_at_transfer"] = True
+    else:
+        fsm = FSM(arm=arm)
     marker = MarkerReader()
     wall = WallDetector()
     cam = Camera() if Camera else None
 
-    print("进入主循环（Ctrl+C 退出）。在营内等起点码 5，确认后启动并出舱抓 A。")
+    if after_a:
+        print("调试模式：假定已经抓取 A，从 S2 去程导航开始；机器人应在起点、朝东、A 已夹紧。")
+        print("到 1 号码进入停距后状态会进 S5，但不执行放 A，立刻停下等人工接管。")
+        if sys.stdin.isatty():
+            input("确认 A 已夹紧、机器人位置安全后按 Enter 开始...")
+        else:
+            print("非交互终端，2 秒后自动开始。")
+            time.sleep(2.0)
+    else:
+        print("进入主循环（Ctrl+C 退出）。在营内等起点码 5，确认后启动并出舱抓 A。")
+
     while True:
         ts = marker.update(cam.read_tag() if cam else None)
+        # 抱箱姿势下侧移阈值按阶段切换：第1次 0.18，第2次 0.13。
+        # out_sides 在 S3 结束时才 +1，因此第1次侧移时取 0.18，第2次取 0.13。
+        if getattr(P, "WALL_LOST_RATIO_2", None) is not None:
+            lost_ratio = P.WALL_LOST_RATIO_2 if fsm.flags.get("out_sides", 0) >= 1 else P.WALL_LOST_RATIO
+            wall.set_lost_ratio(lost_ratio)
         ws = wall.update(cam.read_head() if cam else None)
         env = fsm_env(ts, ws)
         fsm.tick(env)
+        if after_a and fsm.state in (S5, S9):
+            print("-" * 60)
+            if fsm.state == S5:
+                print("已到中转区（1号码停距内），未执行放 A，等待人工接管。")
+                return 0
+            print("去程调试进入安全停机 S9，请检查日志后人工接管。")
+            return 2
         time.sleep(0.1)  # 10Hz；动作本身是阻塞的，不要再额外长 sleep
 
 
@@ -152,6 +197,8 @@ def main(argv=None):
     parser.add_argument("--table", action="store_true", help="导出状态转移表")
     parser.add_argument("--fall", action="store_true", help="离线演示：摔倒进 S9")
     parser.add_argument("--fail", action="store_true", help="离线演示：抓取重试到顶进 S9")
+    parser.add_argument("--after-a", action="store_true",
+                        help="真机分段调试：假定已抓 A，从 S2 去程导航到中转区后人工接管")
     args = parser.parse_args(argv)
 
     if args.demo:
@@ -164,7 +211,7 @@ def main(argv=None):
         return run_check()
     if args.table:
         return run_table()
-    return run_real()
+    return run_real(after_a=args.after_a)
 
 
 if __name__ == "__main__":

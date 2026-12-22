@@ -148,17 +148,22 @@ ROW_INDEX = {id(row): i for i, row in enumerate(TABLE)}
 class FSM:
     """状态机引擎。只做三件事：收集候选转移、按优先级选一条、执行并记账。"""
 
-    def __init__(self, now: Callable[[], float] = time.monotonic, arm=None, actions=None):
+    def __init__(self, now: Callable[[], float] = time.monotonic, arm=None, actions=None,
+                 initial_state: int = S0, initial_loaded: bool = False):
         self.now = now
         self.arm = arm
         self.actions: Dict[str, Callable] = actions or ACTIONS
 
-        self.state = S0
+        # 正常任务必须从 S0 开始；initial_state / initial_loaded 只给
+        # main.py --after-a 等分段调试入口用，不是状态转移。
+        if initial_state not in ALL_STATES:
+            raise ValueError("未知初始状态：%r" % (initial_state,))
+        self.state = initial_state
         self.prev_state = -1
         self.t_enter = now()
         self.retry = {s: 0 for s in ALL_STATES}
         self.flags: dict = {}
-        self.loaded = False
+        self.loaded = bool(initial_loaded)
         self.history: List[dict] = []
 
     # ------------------------------------------------------------ 主循环
