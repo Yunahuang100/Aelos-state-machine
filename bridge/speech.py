@@ -29,14 +29,20 @@ VOICE_MAP = [
 ]
 DEFAULT_VOICE = "play_start"
 
-# 若主控板语音不可用，可放预录 wav 到 assets/voice/ 作为兜底
-WAV_MAP = {
-    "开始": "start.wav",
-    "抓取": "grasp_ok.wav",
-    "放置": "place_ok.wav",
-    "对接": "dock_ok.wav",
-    "异常": "error.wav",
-}
+# 预录中文 wav（assets/voice/，由 tools/gen_voice_wav.py 生成）
+# 实测 12-22：主控板 play_start 无声且每次等 5s 超时，因此 wav 优先。
+# 按优先级从高到低匹配：异常/失败 > 低电 > 成功 > 通用
+WAV_MAP = [
+    (("多次丢线", "任务中止"), "lost_line.wav"),
+    (("抓取失败", "放置失败", "对接失败", "出坞失败", "起身失败",
+      "请人工", "安全停机", "异常", "障碍", "超时"), "error.wav"),
+    (("电量不足", "电量过低"), "lowbat.wav"),
+    (("对接成功", "返航门"), "dock_ok.wav"),
+    (("已放入中转舱", "已放到起点", "样本A放置"), "place_ok.wav"),
+    (("抓取成功",), "grasp_ok.wav"),
+    (("开始", "出坞", "返航", "自检", "复位", "起身", "充电"), "start.wav"),
+]
+DEFAULT_WAV = "start.wav"
 
 
 def _pick_voice(text):
@@ -47,10 +53,13 @@ def _pick_voice(text):
 
 
 def _pick_wav(text, wav_dir):
-    for key, fname in WAV_MAP.items():
-        if key in text and os.path.isfile(os.path.join(wav_dir, fname)):
-            return os.path.join(wav_dir, fname)
-    return None
+    for keys, fname in WAV_MAP:
+        if any(k in text for k in keys):
+            path = os.path.join(wav_dir, fname)
+            if os.path.isfile(path):
+                return path
+    path = os.path.join(wav_dir, DEFAULT_WAV)
+    return path if os.path.isfile(path) else None
 
 
 def _load_base_action():
@@ -73,12 +82,13 @@ class Speaker:
         self.aplay = shutil.which("aplay")
         self.espeak = shutil.which("espeak")
 
-        if self.base_action is not None:
-            self.mode = "board"
-        elif self.aplay and any(
-            os.path.isfile(os.path.join(wav_dir, f)) for f in WAV_MAP.values()
+        _wavs = [f for _, f in WAV_MAP] + [DEFAULT_WAV]
+        if self.aplay and any(
+            os.path.isfile(os.path.join(wav_dir, f)) for f in _wavs
         ):
             self.mode = "wav"
+        elif self.base_action is not None:
+            self.mode = "board"
         elif self.espeak:
             self.mode = "espeak"
         else:
@@ -150,11 +160,12 @@ class Speaker:
             self.blocking = old
 
     def verify(self):
-        """上机试播一条，返回当前模式与动作名。"""
-        act = _pick_voice("月面物资转运任务开始，正在出坞")
-        print("语音模式=%s  试播动作=%s" % (self.mode, act))
-        self.say_blocking("月面物资转运任务开始，正在出坞")
-        return self.mode, act
+        """上机试播一条，返回当前模式与播放内容。"""
+        text = "月面物资转运任务开始，正在出坞"
+        target = _pick_wav(text, self.wav_dir) if self.mode == "wav" else _pick_voice(text)
+        print("语音模式=%s  试播=%s" % (self.mode, target))
+        self.say_blocking(text)
+        return self.mode, target
 
 
 if __name__ == "__main__":
