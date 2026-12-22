@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""真机动作端口：把语义动作名经 `action_receive` 服务发给主控板。
+"""真机动作端口：把语义动作名经 `action_receive` 服务发给主控板，并接语音播报。
 
 只在机器人上 import（电脑上 import rospy 会失败，main.py 会自动退回 DryRunArm）。
 
@@ -7,6 +7,9 @@
     官方 `leju/base_action.py` 里 `resp1 = val(...)` 之后**没有 return**，
     动作超时/被拒时服务端返回 False，调用方一无所知 —— 现场表现就是
     「代码跑了，机器人不动，也不报错」。这里拿返回值并打印出来。
+
+12-22 合并：语音统一走 bridge.speech.Speaker（主控板 play_* 真人语音，
+后台单线程队列，不阻塞状态机主循环；失败自动降级不抛异常）。
 """
 
 import rospy
@@ -32,6 +35,8 @@ class RosArm:
         self.wait_time = int(wait_time)  # CMDcontrol.srv 的 wait_time 是 uint8，必须传整数
         rospy.wait_for_service(service, timeout=10.0)
         self._call = rospy.ServiceProxy(service, CMDcontrol)
+        from bridge.speech import Speaker
+        self.speaker = Speaker()
 
     def do(self, name, n=1):
         """执行一个语义动作 n 次。返回 False = 至少有一次没被执行。
@@ -53,12 +58,16 @@ class RosArm:
         return True
 
     def say(self, text):
-        from bridge.speech import Speaker
-        Speaker().say(text)
+        """语音播报：主控板 play_* 真人语音，后台队列播放，绝不阻塞主循环。"""
+        self.speaker.say(text)
 
 
 if __name__ == "__main__":
     # 单独自检：python3 -m arm.ros_arm  （机器人上）
     rospy.init_node("arm_selftest", anonymous=True)
     arm = RosArm()
+    print("语音模式 ->", arm.speaker.mode)
+    arm.say("月面物资转运任务开始，正在出坞")
+    import time
+    time.sleep(2)
     print("挥手 ->", arm.do("挥手"))

@@ -14,14 +14,18 @@
 # turn003L 2.87 / turn003R 2.75 / BoxForward1s 4.11（秒）。
 ACTION_LIB = {
     # --- 行走（带箱 / 空载分开记，抱箱后步幅会变）---
-    "forward_1s": ("FastForward1s", 1, 3.88, "空载直行 1s · 2026-12-19实测"),
-    "forward_3s": ("FastForward3s", 1, 4.72, "空载直行 3s · 2026-12-19实测"),
-    "box_forward_1s": ("BoxForward1s", 1, 4.11, "抱箱直行 1s · 2026-12-19实测"),
-    "turn_left_small": ("turn003L", 1, 2.87, "左转约 3° · 2026-12-19实测"),
-    "turn_right_small": ("turn003R", 1, 2.75, "右转约 3° · 2026-12-19实测"),
+    # --- 行走（带箱 / 空载分开记，抱箱后步幅会变）---
+    # 12-21 真机逐次实测（measure.py 取平均，只算动作本身耗时）：
+    # 旧表 12-19 tryact 的数字含服务端等待余量（如 FastForward1s 3.88s），
+    # 12-21 复测得 1.130s，超时预算以 12-21 列为准。
+    "forward_1s": ("FastForward1s", 1, 1.130, "空载直行 1s（12-21实测）"),
+    "forward_3s": ("FastForward3s", 1, 2.103, "空载直行 3s（12-21实测，名3s实2.1s）"),
+    "box_forward_1s": ("BoxForward1s", 1, 1.279, "抱箱直行 1s（12-21实测）"),
+    "turn_left_small": ("turn003L", 1, 0.578, "左转约 3°（12-21实测）"),
+    "turn_right_small": ("turn003R", 1, 0.603, "右转约 3°（12-21实测）"),
+    "back_1s": ("Back1Run", 1, 3.828, "后退（12-21实测）"),
     "box_turn_left_small": ("BoxTurn003L", 1, None, "抱箱左转约 3° · 耗时待 C 标定"),
     "box_turn_right_small": ("BoxTurn003R", 1, None, "抱箱右转约 3° · 耗时待 C 标定"),
-    "back_1s": ("Back1Run", 1, 6.32, "后退 · 2026-12-19实测"),
     # --- 侧移：单步约 2.6~2.7cm（已测步幅，单步耗时待 C 标定）---
     "box_side_left": ("Box_move_left", 1, None, "抱箱左移一步 · 步幅约2.6~2.7cm，耗时待测"),
     "box_side_right": ("Box_move_right", 1, None, "抱箱右移一步 · 步幅约2.6~2.7cm，耗时待测"),
@@ -29,11 +33,11 @@ ACTION_LIB = {
     "side_right": ("move_right", 1, None, "空载右移一步 · 耗时待测"),
     # --- 抓取 / 放置 ---
     "grab": ("GrabCube", 1, None, "合爪"),
-    "grab_slow": ("GrabCube1", 1, 11.28, "慢速合爪（防夹飞）· 2026-12-19实测"),
-    "lift": ("LiftCube", 1, 2.44, "抬臂抱起 · 2026-12-19实测"),
-    "lift_up": ("LiftCubeUp", 1, 2.41, "抬到行进高度 · 2026-12-19实测"),
-    "put_down": ("PutCubeDown", 1, 6.46, "放下 · 2026-12-19实测"),
-    "fold_arm": ("Stand", 1, 2.19, "收臂站立（停机用）· 2026-12-19实测"),
+    "grab_slow": ("GrabCube1", 1, 11.28, "慢速合爪（防夹飞）· 12-19实测"),
+    "lift": ("LiftCube", 1, 2.44, "抬臂抱起 · 12-19实测"),
+    "lift_up": ("LiftCubeUp", 1, 2.41, "抬到行进高度 · 12-19实测"),
+    "put_down": ("PutCubeDown", 1, 6.46, "放下 · 12-19实测"),
+    "fold_arm": ("Stand", 1, 0.350, "收臂站立（停机用）· 12-21实测"),
 }
 
 # 抓取序列：S4 进入时按顺序执行（begin_grasp / place_a_then_grasp_b）
