@@ -61,12 +61,14 @@ def run_real():
     from arm import DryRunArm
 
     try:
-        from arm.ros_arm import RosArm as Arm  # 只有机器人上才有这两个 import
+        from arm.ros_arm import RosArm as Arm  # 只有机器人上才有
+    except ImportError:
+        print("没有找到 arm.ros_arm：现在跑的是空壳模式，语音播报不会生效。")
+        Arm = DryRunArm
+    try:
         from perception.camera import Camera
     except ImportError:
-        print("没有找到 arm.ros_arm / perception.camera：现在跑的是空壳模式。")
-        print("真机上按 arm/__init__.py 的说明把 RosArm 和 Camera 补上。")
-        Arm, Camera = DryRunArm, None
+        Camera = None  # 摄像头模块未接时仅失去视觉，不影响动作与语音
 
     from perception.line import LineTracker
     from perception.markers import MarkerReader

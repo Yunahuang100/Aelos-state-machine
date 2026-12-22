@@ -22,16 +22,18 @@ import threading
 # 说明：这是主控板固定语音库里语义最贴近的映射，不是逐字 TTS。
 VOICE_MAP = [
     (("电量", "低电"), "play_lowbat"),
-    (("丢线", "走歪", "黑线"), "play_zouwaile"),
-    (("障碍", "异常", "失败", "停机", "中止", "人工", "起身"), "play_zhangai"),
-    (("抓取", "放置", "中转舱", "样本", "易燃物"), "play_移除易燃物"),
-    (("开始", "出坞", "对接", "充电", "复位", "自检", "返航", "通过"), "play_start"),
+    (("丢线", "走歪"), "play_zouwaile"),
+    (("障碍", "异常", "失败", "停机", "中止", "人工", "起身", "超时"), "play_zhangai"),
+    (("抓取", "放置", "中转舱", "样本", "易燃物",
+      "开始", "出坞", "对接", "充电", "复位", "自检", "返航", "通过"), "play_start"),
 ]
 DEFAULT_VOICE = "play_start"
 
-# 预录中文 wav（assets/voice/，由 tools/gen_voice_wav.py 生成）
-# 实测 12-22：主控板 play_start 无声且每次等 5s 超时，因此 wav 优先。
-# 按优先级从高到低匹配：异常/失败 > 低电 > 成功 > 通用
+# 12-22 真机验证：树莓派没有可用的播放声卡（只有 HDMI 且无设备、
+# PulseAudio 唯一 sink 是 auto_null 空设备），aplay 返回成功但无声；
+# 主控板 4 条语音 play_start / play_lowbat / play_zhangai / play_zouwaile
+# 实测能出声（play_移除易燃物 超时无声，已弃用）。故 board 优先。
+# 预录 wav 仅作无主控板环境兜底。
 WAV_MAP = [
     (("多次丢线", "任务中止"), "lost_line.wav"),
     (("抓取失败", "放置失败", "对接失败", "出坞失败", "起身失败",
@@ -83,12 +85,12 @@ class Speaker:
         self.espeak = shutil.which("espeak")
 
         _wavs = [f for _, f in WAV_MAP] + [DEFAULT_WAV]
-        if self.aplay and any(
+        if self.base_action is not None:
+            self.mode = "board"
+        elif self.aplay and any(
             os.path.isfile(os.path.join(wav_dir, f)) for f in _wavs
         ):
             self.mode = "wav"
-        elif self.base_action is not None:
-            self.mode = "board"
         elif self.espeak:
             self.mode = "espeak"
         else:
@@ -102,7 +104,7 @@ class Speaker:
         if self.mode == "board":
             act = _pick_voice(text)
             try:
-                ok = self.base_action.action(act, wait_time=5)
+                ok = self.base_action.action(act, wait_time=2)
                 if ok is not False:
                     return
             except Exception as exc:
