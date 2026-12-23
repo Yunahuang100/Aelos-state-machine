@@ -3,6 +3,7 @@
 > 状态：**2026-12-21 定稿**（A 确认角色；5号=起点，1号=中转）
 > 相机：胸部 `/chest/ar_pose_marker`（ar_track_alvar）
 > 场地图：`docs/field_map_20261221.png`
+> 位置：本表自 `perception/` 移入 `docs/perception/`（文档统一放 docs）
 
 ## 一、最终两码
 
