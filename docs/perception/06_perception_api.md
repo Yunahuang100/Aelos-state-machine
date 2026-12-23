@@ -82,3 +82,28 @@ yaw_aligned=al.aligned,
 | `TAG_STOP_DIST` | ID5/ID1 各 0.30 | **占位，待实测** |
 | `BLOCK_HSV` / `BLOCK_ROI_TOP` / `BLOCK_MIN_AREA` | 见 `params.py` | |
 | `GRASP_*` / `PLACE_*` / `TAG_YAW_TARGET` | None | **待标定** |
+
+## 五、`WALL_LOST_RATIO_2`（第 2 次侧移 0.13）怎么用
+
+`WallDetector` 的 `lost_ratio` 初始化时取 `WALL_LOST_RATIO`（0.18）。
+第 2 次侧移想用 0.13 时，A 在进入第 2 次 S3 前调用：
+
+```python
+if fsm.flags.get("out_sides", 0) == 1:        # 第 2 次侧移（右）
+    wall.set_lost_ratio(P.WALL_LOST_RATIO_2)  # 0.13
+else:
+    wall.set_lost_ratio(P.WALL_LOST_RATIO)    # 0.18
+```
+
+- `set_lost_ratio()` 会把 `_below` 清零（新阈值重新数 3 帧）
+- 同家族还有 `set_near_ratio()`（一般不用改）
+- 备选：侧移直接用**固定步数**（实测第 1 次左移 7 步到 full=0.170）
+
+## 六、离线测试 / 复算
+
+```bash
+python3 -m unittest discover -s tests -v            # 27 条（align/blocks/wall/markers）
+python3 -u tools/replay_wall_log.py wall_log.csv 0.30 0.18   # 用录好的 CSV 复算
+```
+
+`WallDetector.update_ratio(ratio)` 可以直接喂比例，不用相机/cv2。

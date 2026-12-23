@@ -12,11 +12,11 @@
     · touch 全程 = 1、lower ≈ 0.998（饱和）、top 也区分不开；
     → 只有 full 单调可用，靠阈值 + 连续帧确认。
 
-实测（docs/perception/03_wall_criteria.md，头部相机）：
-    准备侧移：墙1 前 0.557 / 墙2 前 ≈0.50
-    侧移谷底：0.147（墙1）/ 0.134（墙2）
-    噪声 σ：P3 0.0029 / P4 0.0002
-    阈值：near 0.45、lost 0.20、连续 3 帧（≈0.1s @30fps）
+实测（docs/perception/03_wall_criteria.md / 05_box_pose_thresholds.md，头部相机）：
+    手臂放下：准备侧移 0.557 / 0.50，谷底 0.147 / 0.134，阈值 near 0.45、lost 0.20
+    抱箱姿势（BoxForward1s/Box_move_left 抬手挡相机下半）：near 0.30、lost 0.18 / 0.13
+    （0.18 第 1 次左移、0.13 第 2 次右移；A 在 S3 用 set_lost_ratio 按 out_sides 切换）
+    连续 3 帧（≈0.1s @30fps）确认；噪声 σ：P3 0.0029 / P4 0.0002
 """
 
 from dataclasses import dataclass
@@ -80,3 +80,12 @@ class WallDetector:
             near=self._above >= self.confirm_frames,
             lost=self._below >= self.confirm_frames,
         )
+
+    def set_lost_ratio(self, ratio: float) -> None:
+        """切换 WALL_LOST 阈值（S3 第 2 次侧移用 WALL_LOST_RATIO_2=0.13）。"""
+        self.lost_ratio = float(ratio)
+        self._below = 0
+
+    def set_near_ratio(self, ratio: float) -> None:
+        self.near_ratio = float(ratio)
+        self._above = 0
