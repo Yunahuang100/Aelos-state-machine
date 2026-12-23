@@ -39,7 +39,7 @@ S2 看到中转码 1 → S5 放 A → S4 抓 B → S6 先对准返程朝向，�
 python main.py --demo     # 跑一遍完整的假任务：S0 → S8，打印每一次转移
 python main.py --check    # 转移表自检：孤立状态 / 非法出口 / 被屏蔽却写了行 / 安全转移漏覆盖……
 python main.py --table    # 从代码导出报告用的转移表到 docs/state_table.md
-python -m unittest discover -s tests -v   # 47 个离线用例
+python -m unittest discover -s tests -v   # 50 个离线用例
 ```
 
 新方案状态机逻辑（事件、优先级、转移表、TICK 超时、侧移重试）已经可以在电脑上验证。
@@ -61,6 +61,31 @@ python3 main.py --after-a
 - 到 1 号码停距内进入 S5，但**不执行放 A**，脚本立即结束，由人工接管；
 - 该模式跳过 S0/S1，不走起点码 5 和抓 A 流程；只用于去程分段调试。
 
+### 上位机网页看板（可离线）
+
+电脑上运行 Python 上位机，浏览器打开 `http://127.0.0.1:8000`：
+
+```bash
+# 1. Mock：没有机器人也能看完整界面
+python host/web_dashboard.py --source mock
+
+# 2. Replay：回放机器人录下来的 JSONL（仓库带一份示例）
+python host/web_dashboard.py --source replay --replay-file host/sample_after_a.jsonl
+
+# 3. Live：机器人先开状态服务，再在电脑上连接
+# 机器人端：
+python3 main.py --after-a --host-link --telemetry-log logs/after_a.jsonl
+# 电脑端：
+python host/web_dashboard.py --source live --robot 机器人IP --robot-port 8765
+```
+
+- 机器人端用 `bridge/host_link.py` 在 TCP 8765 上发 JSON 状态快照；
+- PC 上位机有 Mock / Replay / Live 三种数据源，浏览器看到的是真实 FSM/Env/感知数据；
+- 看板显示状态、墙 `full`、AR 码、最近事件和估算路线位置；
+- Live 模式可发暂停 / 继续 / 急停；Mock/Replay 模式控制按钮禁用；
+- 位置只是 `mission/pose.py` 的粗略估算，不是真实定位；
+- JSONL 日志用 `--telemetry-log` 生成，可离线回放。
+
 ## 目录
 
 ```text
@@ -70,7 +95,17 @@ aelos-moon-fsm/
 │   ├── state_defs.py       ★ 定义层：状态 / 事件 / 优先级 / 屏蔽矩阵 / 超时 / Env
 │   ├── fsm.py              ★ 逻辑层：TABLE 唯一事实源 + 引擎（一次 tick 只走一条）
 │   ├── actions.py          封装层：语义动作（nav_forward_step / side_shift_step / begin_grasp_a …）
+│   ├── pose.py             看板用估算位置（状态 + 步幅，不是真实定位）
 │   └── sim.py              假世界 + 脚本（全链路 / 抓 A 重试 / 侧移重试 / 摔倒）
+├── bridge/
+│   ├── host_link.py        机器人端 TCP 8765 状态服务 + JSONL 日志
+│   ├── telemetry.py        状态机快照 → 上位机 JSON
+│   └── speech.py           语音播报
+├── host/
+│   ├── web_dashboard.py    PC 上位机：本地 HTTP + Mock/Replay/Live 数据源
+│   ├── mock_data.py        Mock 序列
+│   ├── index.html          浏览器看板
+│   └── sample_after_a.jsonl 回放示例
 ├── perception/
 │   ├── line.py             旧版循迹，未接入新状态机（保留历史代码）
 │   └── markers.py          AR Tag：ID / 距离 / 偏角 + 连续帧确认

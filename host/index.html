@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aelos 上位机 · 月面物资转运</title>
+<style>
+  :root {
+    --bg: #0b1220;
+    --panel: #142033;
+    --panel2: #1b2b42;
+    --line: #263b56;
+    --text: #e8f0fb;
+    --muted: #91a6c2;
+    --cyan: #3dd6d0;
+    --blue: #6ea8fe;
+    --green: #59d98c;
+    --amber: #f5b84b;
+    --red: #ff6b6b;
+    --marker: #ff4d4d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+    font-size: 14px;
+  }
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 22px; border-bottom: 1px solid var(--line);
+    background: linear-gradient(90deg, #0f1a2c, #101e31);
+  }
+  .brand { font-size: 18px; font-weight: 700; letter-spacing: .5px; }
+  .brand small { color: var(--muted); font-weight: 400; margin-left: 8px; }
+  .brand .dot {
+    display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+    background: var(--cyan); margin-right: 10px; box-shadow: 0 0 12px var(--cyan);
+  }
+  .head-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .badge {
+    border: 1px solid var(--line); border-radius: 999px; padding: 4px 11px;
+    color: var(--muted); font-size: 12px; white-space: nowrap;
+  }
+  .badge.live { color: var(--green); border-color: #28664a; }
+  .badge.mock { color: var(--amber); border-color: #6d5525; }
+  .badge.replay { color: var(--blue); border-color: #315786; }
+  .badge.bad { color: var(--red); border-color: #6c3030; }
+  main {
+    max-width: 1320px; margin: 0 auto; padding: 18px 22px 30px;
+    display: grid; grid-template-columns: 1.12fr .88fr; gap: 16px;
+    grid-template-areas:
+      "state sensor"
+      "map controls"
+      "map log";
+  }
+  .card {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 12px; padding: 16px 18px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.18);
+    min-width: 0;
+  }
+  .span2 { grid-column: 1 / -1; }
+  .state-card { grid-area: state; }
+  .sensor-card { grid-area: sensor; }
+  .map-card { grid-area: map; }
+  .control-card { grid-area: controls; }
+  .log-card { grid-area: log; }
+  .card-head {
+    display: flex; justify-content: space-between; align-items: center;
+    color: var(--muted); font-size: 12px; letter-spacing: .5px; margin-bottom: 12px;
+  }
+  .state-card { grid-column: span 1; }
+  .state-big { display: flex; align-items: baseline; gap: 14px; margin: 4px 0 14px; }
+  #state-code { font-size: 52px; font-weight: 800; color: var(--cyan); line-height: 1; }
+  #state-name { font-size: 25px; font-weight: 700; }
+  .ribbon { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 6px; }
+  .step {
+    border: 1px solid var(--line); border-radius: 8px; padding: 7px 5px;
+    text-align: center; color: #8da2bf; background: #101b2b; font-size: 11px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .step b { display: block; font-size: 12px; margin-bottom: 2px; color: #b7c8df; }
+  .step.active { background: #143740; border-color: var(--cyan); color: var(--text); }
+  .step.active b { color: var(--cyan); }
+  .meta-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 14px; }
+  .kv { background: var(--panel2); border-radius: 8px; padding: 9px 10px; min-width: 0; }
+  .kv span { display: block; color: var(--muted); font-size: 11px; }
+  .kv b { display: block; margin-top: 4px; font-size: 16px; font-weight: 700; }
+  .sensor-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .wall-top { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
+  #wall-ratio { font-size: 34px; font-weight: 800; color: var(--amber); }
+  .bar {
+    position: relative; height: 17px; background: #0e1727; border: 1px solid #2a3c54;
+    border-radius: 99px; margin: 18px 0 10px;
+  }
+  #wall-fill {
+    height: 100%; width: 0%; border-radius: 99px;
+    background: linear-gradient(90deg, #396d8d, #f5b84b);
+    transition: width .18s linear;
+  }
+  .marker {
+    position: absolute; top: -5px; bottom: -5px; width: 2px;
+    background: var(--cyan); opacity: 0;
+  }
+  .marker.lost { background: var(--red); }
+  .bar-labels { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  .chip { border-radius: 999px; padding: 3px 9px; font-size: 12px; border: 1px solid var(--line); color: var(--muted); }
+  .chip.on { color: var(--green); border-color: #2e6b4b; background: #102a20; }
+  .chip.off { color: #7689a4; }
+  .tag-line { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .tag-id { font-size: 40px; font-weight: 800; color: var(--blue); line-height: 1; }
+  .tag-meta { color: var(--muted); line-height: 1.8; }
+  .tag-meta b { color: var(--text); }
+  .controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  button {
+    font: inherit; border-radius: 8px; padding: 11px 17px; cursor: pointer;
+    border: 1px solid #35506b; background: #1a2a40; color: var(--text);
+  }
+  button:hover:not(:disabled) { background: #223954; }
+  button.primary { border-color: #287b78; background: #123b3c; color: #a8f2ec; }
+  button.danger { border-color: #8c3b3b; background: #3c1e20; color: #ffb3b3; }
+  button:disabled { opacity: .38; cursor: not-allowed; }
+  .control-msg { color: var(--muted); font-size: 12px; margin-top: 12px; min-height: 18px; }
+  .map-wrap {
+    position: relative; width: 100%; aspect-ratio: 1564 / 1284;
+    border: 1px solid var(--line); border-radius: 8px; overflow: hidden;
+    background: #fff;
+  }
+  .map-wrap img { display: block; width: 100%; height: 100%; object-fit: contain; }
+  #pose-marker {
+    position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px;
+    border-radius: 50%; background: var(--marker);
+    border: 3px solid #fff; box-shadow: 0 0 0 4px rgba(255,77,77,.25);
+    display: none; pointer-events: none;
+  }
+  #pose-marker::after {
+    content: "估算位置"; position: absolute; left: 18px; top: -8px;
+    white-space: nowrap; color: #9f2020; background: rgba(255,255,255,.88);
+    font-size: 11px; padding: 1px 5px; border-radius: 4px; font-weight: 700;
+  }
+  .map-info { display: flex; gap: 16px; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin-top: 10px; }
+  .log { max-height: 245px; overflow: auto; }
+  .log-row {
+    display: grid; grid-template-columns: 62px 44px 80px 130px 1fr; gap: 7px;
+    padding: 7px 0; border-bottom: 1px solid #20324a; font-size: 12px;
+  }
+  .log-row:last-child { border-bottom: 0; }
+  .log-row .t { color: var(--muted); }
+  .log-row .s { color: var(--cyan); font-weight: 700; }
+  .log-row .e { color: var(--amber); }
+  .log-row .a { color: var(--green); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .muted { color: var(--muted); }
+  .empty { color: var(--muted); padding: 12px 0; }
+  @media (max-width: 1100px) {
+    main { grid-template-columns: 1fr; grid-template-areas: "state" "sensor" "map" "controls" "log"; }
+    .span2 { grid-column: auto; }
+    .meta-grid { grid-template-columns: repeat(3, 1fr); }
+  }
+  @media (max-width: 720px) {
+    header { align-items: flex-start; gap: 8px; flex-direction: column; }
+    .sensor-grid { grid-template-columns: 1fr; }
+    .ribbon { grid-template-columns: repeat(2, 1fr); }
+    .log-row { grid-template-columns: 55px 36px 72px 1fr; }
+    .log-row .e { display: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="dot"></span>Aelos 月面物资转运<small>上位机看板</small></div>
+  <div class="head-right">
+    <span id="source-badge" class="badge">连接中</span>
+    <span id="conn-badge" class="badge">—</span>
+    <span id="mode-badge" class="badge">模式 —</span>
+    <span id="paused-badge" class="badge">运行中</span>
+    <span id="clock" class="badge">—</span>
+  </div>
+</header>
+
+<main>
+  <section class="card state-card">
+    <div class="card-head"><span>当前状态</span><span class="muted">FSM · S0–S9</span></div>
+    <div class="state-big">
+      <span id="state-code">S—</span>
+      <span id="state-name">等待数据</span>
+    </div>
+    <div class="ribbon" id="ribbon"></div>
+    <div class="meta-grid">
+      <div class="kv"><span>载样</span><b id="loaded">—</b></div>
+      <div class="kv"><span>侧移次数</span><b id="out-sides">—</b></div>
+      <div class="kv"><span>重试</span><b id="retry">—</b></div>
+      <div class="kv"><span>状态计时</span><b id="t-state">—</b></div>
+      <div class="kv"><span>最近动作</span><b id="last-action" style="font-size:12px">—</b></div>
+    </div>
+  </section>
+
+  <section class="card sensor-card sensor-grid">
+    <div>
+      <div class="card-head"><span>黄墙感知</span><span class="muted">full / 阈值</span></div>
+      <div class="wall-top">
+        <span id="wall-ratio">—</span>
+
+        <span class="muted">full</span>
+      </div>
+      <div class="bar">
+        <div id="wall-fill"></div>
+        <div id="near-marker" class="marker"></div>
+        <div id="lost-marker" class="marker lost"></div>
+      </div>
+      <div class="bar-labels">
+        <span>near <b id="near-thr">—</b></span>
+        <span>lost <b id="lost-thr">—</b></span>
+        <span>0.60</span>
+      </div>
+      <div class="chips">
+        <span id="near-chip" class="chip off">WALL_NEAR</span>
+        <span id="lost-chip" class="chip off">WALL_LOST</span>
+      </div>
+    </div>
+    <div>
+      <div class="card-head"><span>AR 码</span><span class="muted">ID / 距离 / yaw</span></div>
+      <div class="tag-line">
+        <div class="tag-id" id="tag-id">—</div>
+        <div class="tag-meta">
+          <div>距离 <b id="tag-dist">—</b></div>
+          <div>yaw <b id="tag-yaw">—</b></div>
+          <div>稳定 <b id="tag-stable">—</b></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card map-card">
+    <div class="card-head"><span>路线位置（估算）</span><span class="muted">SSM + 动作步幅，不是真实定位</span></div>
+    <div class="map-wrap">
+      <img src="/field_map.png" alt="场地地图">
+      <div id="pose-marker"></div>
+    </div>
+    <div class="map-info">
+      <span>x <b id="pose-x">—</b> cm</span>
+      <span>y <b id="pose-y">—</b> cm</span>
+      <span>朝向 <b id="pose-heading">—</b>°</span>
+      <span>来源 <b id="pose-source">—</b></span>
+    </div>
+  </section>
+
+  <section class="card control-card">
+    <div class="card-head"><span>控制</span><span class="muted">仅 LIVE 模式生效</span></div>
+    <div class="controls">
+      <button id="btn-pause" class="primary">暂停</button>
+      <button id="btn-resume">继续</button>
+      <button id="btn-estop" class="danger">急停</button>
+    </div>
+    <div id="control-msg" class="control-msg">等待连接。</div>
+  </section>
+
+  <section class="card log-card">
+    <div class="card-head"><span>最近事件</span><span class="muted">状态转移 / 动作</span></div>
+    <div id="log" class="log"><div class="empty">等待数据...</div></div>
+  </section>
+</main>
+
+<script>
+const STATES = [
+  ["S0","待机/充电"], ["S1","出坞/抓A"], ["S2","去程导航"], ["S3","侧移过弯"], ["S4","抓取样本"],
+  ["S5","中转放置"], ["S6","返航导航"], ["S7","充电对接"], ["S8","任务结束"], ["S9","安全停机"]
+];
+const $ = (id) => document.getElementById(id);
+let lastState = -1;
+
+function buildRibbon() {
+  const box = $("ribbon");
+  STATES.forEach(([code, name]) => {
+    const el = document.createElement("div");
+    el.className = "step";
+    el.dataset.code = code;
+    el.innerHTML = "<b>" + code + "</b>" + name;
+    box.appendChild(el);
+  });
+}
+buildRibbon();
+
+function setBadge(el, text, cls) {
+  el.textContent = text;
+  el.className = "badge " + (cls || "");
+}
+
+function fmt(v, fallback) {
+  return (v === null || v === undefined) ? (fallback || "—") : v;
+}
+
+function updateRibbon(state) {
+  if (state === lastState) return;
+  lastState = state;
+  document.querySelectorAll(".step").forEach((el) => {
+    el.classList.toggle("active", el.dataset.code === "S" + state);
+  });
+}
+
+function updateLog(rows) {
+  const box = $("log");
+  if (!Array.isArray(rows) || rows.length === 0) {
+    box.innerHTML = '<div class="empty">暂无转移记录。</div>';
+    return;
+  }
+  const frag = document.createDocumentFragment();
+  rows.slice().reverse().forEach((r) => {
+    const row = document.createElement("div");
+    row.className = "log-row";
+    const cells = [
+      ["t", "t=" + fmt(r.t, "—") + "s"],
+      ["s", "S" + fmt(r.from, "?") + "→S" + fmt(r.to, "?")],
+      ["e", fmt(r.event, "")],
+      ["a", fmt(r.action, "")],
+      ["n", fmt(r.note, "")]
+    ];
+    cells.forEach(([cls, text]) => {
+      const c = document.createElement("span");
+      c.className = cls;
+      c.textContent = text;
+      row.appendChild(c);
+    });
+    frag.appendChild(row);
+  });
+  box.innerHTML = "";
+  box.appendChild(frag);
+}
+
+function update(resp) {
+  const host = resp.host || {};
+  const d = resp.data;
+  const src = host.source || "unknown";
+  if (src === "live") {
+    setBadge($("source-badge"), "LIVE", "live");
+  } else if (src === "replay") {
+    setBadge($("source-badge"), "REPLAY", "replay");
+  } else {
+    setBadge($("source-badge"), "MOCK", "mock");
+  }
+  const connected = host.connected !== false;
+  setBadge($("conn-badge"), connected ? "已连接" : "未连接", connected ? "live" : "bad");
+  if (src === "replay" && host.finished) {
+    setBadge($("conn-badge"), "回放结束", "replay");
+  }
+  if (src === "live" && host.robot) $("control-msg").textContent = "机器人：" + host.robot;
+
+  const ok = !!host.control_ok;
+  ["btn-pause", "btn-resume", "btn-estop"].forEach((id) => {
+    const b = $(id);
+    b.disabled = !ok;
+    b.title = ok ? "" : "只有 LIVE 且已连接时才可控制";
+  });
+  if (!d) {
+    $("clock").textContent = "等待数据";
+    return;
+  }
+  $("clock").textContent = "更新 " + new Date((d.ts || Date.now() / 1000) * 1000).toLocaleTimeString();
+  $("mode-badge").textContent = "模式 " + (d.mode === "after-a" ? "已抓A去程" : "任务");
+  setBadge($("paused-badge"), d.paused ? "已暂停" : "运行中", d.paused ? "mock" : "live");
+  updateRibbon(d.state);
+
+  $("state-code").textContent = "S" + fmt(d.state, "—");
+  $("state-name").textContent = fmt(d.state_name, "—");
+  $("loaded").textContent = d.loaded ? "是" : "否";
+  $("out-sides").textContent = fmt(d.out_sides, "—");
+  $("retry").textContent = fmt(d.retry, "—");
+  $("t-state").textContent = fmt(d.t_state, "—") + "s";
+  $("last-action").textContent = fmt(d.last_action, "—");
+
+  const wall = d.wall || {};
+  const ratio = Number(wall.ratio || 0);
+  $("wall-ratio").textContent = ratio.toFixed(3);
+  $("wall-fill").style.width = Math.min(100, Math.max(0, ratio / 0.60 * 100)) + "%";
+  const near = wall.near_threshold;
+  const lost = wall.lost_threshold;
+  const nearMarker = $("near-marker");
+  const lostMarker = $("lost-marker");
+  if (typeof near === "number") {
+    nearMarker.style.opacity = 1;
+    nearMarker.style.left = Math.min(100, Math.max(0, near / 0.60 * 100)) + "%";
+  } else {
+    nearMarker.style.opacity = 0;
+  }
+  if (typeof lost === "number") {
+    lostMarker.style.opacity = 1;
+    lostMarker.style.left = Math.min(100, Math.max(0, lost / 0.60 * 100)) + "%";
+  } else {
+    lostMarker.style.opacity = 0;
+  }
+  $("near-thr").textContent = typeof near === "number" ? near.toFixed(2) : "—";
+  $("lost-thr").textContent = typeof lost === "number" ? lost.toFixed(2) : "—";
+  $("near-chip").className = "chip " + (wall.near ? "on" : "off");
+  $("lost-chip").className = "chip " + (wall.lost ? "on" : "off");
+
+  const tag = d.tag || {};
+  $("tag-id").textContent = tag.id == null ? "—" : ("ID" + tag.id);
+  $("tag-dist").textContent = tag.stable ? Number(tag.dist).toFixed(2) + " m" : "—";
+  $("tag-yaw").textContent = tag.stable ? Number(tag.yaw).toFixed(1) + "°" : "—";
+  $("tag-stable").textContent = tag.stable ? "是" : "否";
+
+  const pose = d.pose || {};
+  const marker = $("pose-marker");
+  if (typeof pose.x === "number" && typeof pose.y === "number") {
+    const px = 26 + (pose.x + 56) * 7;
+    const py = 100 + (pose.y + 20) * 7;
+    marker.style.display = "block";
+    marker.style.left = (px / 1564 * 100) + "%";
+    marker.style.top = (py / 1284 * 100) + "%";
+    $("pose-x").textContent = pose.x.toFixed(1);
+    $("pose-y").textContent = pose.y.toFixed(1);
+    $("pose-heading").textContent = fmt(pose.heading, "—");
+    $("pose-source").textContent = pose.estimated ? "估算（状态+步幅）" : "机器人";
+  } else {
+    marker.style.display = "none";
+    $("pose-x").textContent = "—";
+    $("pose-y").textContent = "—";
+    $("pose-heading").textContent = "—";
+    $("pose-source").textContent = "—";
+  }
+
+  updateLog(d.recent || []);
+  if (!host.control_ok) {
+    $("control-msg").textContent = "当前数据源不支持控制；LIVE 连接机器人后才启用按钮。";
+  } else {
+    $("control-msg").textContent = "LIVE 已连接，可发送暂停/继续/急停。";
+  }
+}
+
+async function poll() {
+  try {
+    const r = await fetch("/api/status", {cache: "no-store"});
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    update(await r.json());
+  } catch (e) {
+    setBadge($("conn-badge"), "上位机离线", "bad");
+    $("control-msg").textContent = "无法读取上位机服务：" + e.message;
+  }
+  setTimeout(poll, 250);
+}
+
+async function send(cmd) {
+  const box = $("control-msg");
+  box.textContent = "发送 " + cmd + " ...";
+  try {
+    const r = await fetch("/api/control", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({cmd: cmd})
+    });
+    const j = await r.json();
+    box.textContent = (j.ok ? "成功：" : "失败：") + (j.message || "");
+  } catch (e) {
+    box.textContent = "发送失败：" + e.message;
+  }
+}
+
+$("btn-pause").addEventListener("click", () => send("pause"));
+$("btn-resume").addEventListener("click", () => send("resume"));
+$("btn-estop").addEventListener("click", () => send("estop"));
+
+poll();
+</script>
+</body>
+</html>

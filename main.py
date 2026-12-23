@@ -15,7 +15,10 @@ import sys
 import time
 
 from config import params as P
+from bridge.host_link import HostLink
+from bridge.telemetry import build_snapshot
 from mission.fsm import FSM
+from mission.pose import PoseEstimator
 from mission.sim import FULL_MISSION, FALL_AND_RESET, GRASP_RETRY_EXHAUST, Clock, Sim
 from mission.state_defs import S2, S5, S9
 
@@ -58,12 +61,13 @@ def run_table():
     return export_state_table.main([])
 
 
-def run_real(after_a=False):
+def run_real(after_a=False, host_link=False, host_port=8765, telemetry_log=None):
     """真机主循环骨架。
 
     after_a=True 是分段调试入口：假定机器人已经抓住 A，直接从 S2 去程导航开始，
     只检查到中转区的必需项（B 的墙感知、相机和 A 码读取），到 S5 后不执行放 A，
     交给人工接管。正常任务仍从 S0 启动，缺项保护保持原样。
+    host_link=True 时开放 TCP 状态服务；telemetry_log 可独立写 JSONL 供回放。
     """
     import rospy
     rospy.init_node("aelos_fsm", anonymous=True)
@@ -144,42 +148,97 @@ def run_real(after_a=False):
     else:
         print("进入主循环（Ctrl+C 退出）。在营内等起点码 5，确认后启动并出舱抓 A。")
 
-    last_status = 0.0
-    while True:
-        ts = marker.update(cam.read_tag() if cam else None)
-        # 抱箱姿势下墙阈值按阶段切换：
-        #   out_sides=0：墙1前 near 0.30 / 第1次侧移 lost 0.18；
-        #   out_sides>=1：墙2前 near 0.20（临时）/ 第2次侧移 lost 0.13。
-        out_sides = fsm.flags.get("out_sides", 0)
-        if getattr(P, "WALL_NEAR_RATIO_2", None) is not None:
-            world_near = P.WALL_NEAR_RATIO_2 if out_sides >= 1 else P.WALL_NEAR_RATIO
-            wall.set_near_ratio(world_near)
-        if getattr(P, "WALL_LOST_RATIO_2", None) is not None:
-            lost_ratio = P.WALL_LOST_RATIO_2 if out_sides >= 1 else P.WALL_LOST_RATIO
-            wall.set_lost_ratio(lost_ratio)
-        ws = wall.update(cam.read_head() if cam else None)
-        env = fsm_env(ts, ws)
-        fsm.tick(env)
-        if after_a:
-            now = time.monotonic()
-            if now - last_status >= 1.0:
-                print("  [去程] S%d wall=%.3f near=%s lost=%s tag=%s dist=%.2f" % (
-                    fsm.state,
-                    float(getattr(ws, "ratio", 0.0)),
-                    bool(getattr(ws, "near", False)),
-                    bool(getattr(ws, "lost", False)),
-                    ts.tag_id if ts.stable else None,
-                    ts.dist,
-                ))
-                last_status = now
-        if after_a and fsm.state in (S5, S9):
-            print("-" * 60)
-            if fsm.state == S5:
-                print("已到中转区（1号码停距内），未执行放 A，等待人工接管。")
-                return 0
-            print("去程调试进入安全停机 S9，请检查日志后人工接管。")
+    pose = PoseEstimator()
+    link = None
+    if host_link or telemetry_log:
+        try:
+            link = HostLink(port=host_port, serve=bool(host_link),
+                            log_path=telemetry_log)
+        except OSError as exc:
+            print("[上位机] 状态服务启动失败：%s" % exc)
             return 2
-        time.sleep(0.1)  # 10Hz；动作本身是阻塞的，不要再额外长 sleep
+
+    paused = False
+    host_estop = False
+    last_row = None
+    last_env = None
+    seq = 0
+    last_status = 0.0
+
+    try:
+        while True:
+            if link is not None:
+                for item in link.poll_commands():
+                    cmd = item.get("cmd")
+                    if cmd == "pause":
+                        paused = True
+                    elif cmd == "resume":
+                        paused = False
+                    elif cmd == "estop":
+                        host_estop = True
+                        paused = False
+
+            ts = marker.update(cam.read_tag() if cam else None)
+            # 抱箱姿势下墙阈值按阶段切换：
+            #   out_sides=0：墙1前 near 0.30 / 第1次侧移 lost 0.18；
+            #   out_sides>=1：墙2前 near 0.20（临时）/ 第2次侧移 lost 0.13。
+            out_sides = fsm.flags.get("out_sides", 0)
+            if getattr(P, "WALL_NEAR_RATIO_2", None) is not None:
+                world_near = P.WALL_NEAR_RATIO_2 if out_sides >= 1 else P.WALL_NEAR_RATIO
+                wall.set_near_ratio(world_near)
+            if getattr(P, "WALL_LOST_RATIO_2", None) is not None:
+                lost_ratio = P.WALL_LOST_RATIO_2 if out_sides >= 1 else P.WALL_LOST_RATIO
+                wall.set_lost_ratio(lost_ratio)
+            ws = wall.update(cam.read_head() if cam else None)
+            env = fsm_env(ts, ws)
+            if host_estop:
+                env.estop = True
+
+            if not paused:
+                row = fsm.tick(env)
+                if row is not None:
+                    last_row = row
+                    pose.update(row, fsm)
+                last_env = env
+
+            if link is not None:
+                snap_env = env if not paused or last_env is None else last_env
+                seq += 1
+                link.publish(build_snapshot(
+                    fsm, snap_env, ts, ws, wall, pose.snapshot(),
+                    mode="after-a" if after_a else "mission",
+                    paused=paused, last_row=last_row, seq=seq,
+                ))
+
+            if after_a:
+                now = time.monotonic()
+                if now - last_status >= 1.0:
+                    print("  [去程] S%d wall=%.3f near=%s lost=%s tag=%s dist=%.2f" % (
+                        fsm.state,
+                        float(getattr(ws, "ratio", 0.0)),
+                        bool(getattr(ws, "near", False)),
+                        bool(getattr(ws, "lost", False)),
+                        ts.tag_id if ts.stable else None,
+                        ts.dist,
+                    ))
+                    last_status = now
+
+            if after_a and fsm.state in (S5, S9):
+                if link is not None:
+                    time.sleep(0.3)  # 给状态服务一点时间发最后一条快照
+                print("-" * 60)
+                if fsm.state == S5:
+                    print("已到中转区（1号码停距内），未执行放 A，等待人工接管。")
+                    return 0
+                print("去程调试进入安全停机 S9，请检查日志后人工接管。")
+                return 2
+            time.sleep(0.1)  # 10Hz；动作本身是阻塞的，不要再额外长 sleep
+    except KeyboardInterrupt:
+        print("\n已停止主循环。")
+        return 0
+    finally:
+        if link is not None:
+            link.close()
 
 
 def fsm_env(tag_state, wall_state=None):
@@ -217,6 +276,12 @@ def main(argv=None):
     parser.add_argument("--fail", action="store_true", help="离线演示：抓取重试到顶进 S9")
     parser.add_argument("--after-a", action="store_true",
                         help="真机分段调试：假定已抓 A，从 S2 去程导航到中转区后人工接管")
+    parser.add_argument("--host-link", action="store_true",
+                        help="开放 TCP 状态服务给 PC 上位机（默认端口 8765）")
+    parser.add_argument("--host-port", type=int, default=8765,
+                        help="上位机状态服务端口（默认 8765）")
+    parser.add_argument("--telemetry-log", default=None,
+                        help="把状态快照写成 JSONL 文件，供上位机回放")
     args = parser.parse_args(argv)
 
     if args.demo:
@@ -229,7 +294,8 @@ def main(argv=None):
         return run_check()
     if args.table:
         return run_table()
-    return run_real(after_a=args.after_a)
+    return run_real(after_a=args.after_a, host_link=args.host_link,
+                    host_port=args.host_port, telemetry_log=args.telemetry_log)
 
 
 if __name__ == "__main__":

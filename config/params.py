@@ -89,5 +89,15 @@ WALL_LOST_FRAMES = 3         # 连续 N 帧确认（≈0.1s @30fps）；实测�
 # 24 步是给视觉判据留余量的结构上限，不是最终标定值；C 实测单步耗时后回填相关超时。
 SIDE_SHIFT_MAX_STEPS = 24
 
+# ---------------- 上位机位置估算（仅看板显示，不是真实定位） ----------------
+# 用状态 + 动作步数做粗略推算；步幅未单独标定，只用于看板“估算位置”。
+POSE_BOX_FORWARD_CM = 3.2
+POSE_BOX_SIDE_CM = 6.3
+POSE_EMPTY_FORWARD_CM = 3.2
+POSE_EMPTY_SIDE_CM = 6.3
+POSE_AFTER_SIDE1_Y_CM = 19.75
+POSE_AFTER_SIDE2_Y_CM = 65.0
+POSE_A_STAND_X_CM = 9.6
+
 # 新方案中 B 的转向/靠近、返程掉头和返程侧移由 C 的 *_SEQ_* 占位序列提供，
 # 参数未定，动作序列放在 arm/grasp.py，不能再用旧场地的 B_SIDE / B_TURN_STEPS 猜。
