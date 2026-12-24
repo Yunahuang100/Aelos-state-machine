@@ -27,9 +27,10 @@
 - [ ] 第一次进 S1 抓 A、S4 抓 B、S5 放 A 就执行动作，不是等超时才动
 - [ ] 起点码 ID5 和中转码 ID1 都有停止距离，看到码 ≠ 立刻动作
 - [ ] B 的 `WALL_NEAR/WALL_LOST` 已接入（`perception/wall.py`），S2↔S3 不是死循环
+- [ ] 1 号码朝西的目标 yaw、转向符号已标定，`RETURN_ALIGN_CALIBRATED=True` 后才可真机跑 S6
 - [ ] 两次侧移完成后才允许 S2→S5；`WALL_LOST` 不写死 2.65cm 步数，只有 24 步上限
 - [ ] 侧移 TICK 自环不会把状态计时器清零（否则超时失效）
-- [ ] S6 使用 C 的 `TURNAROUND_SEQ/RETURN_ROUTE_SEQ`，返程结束等起点码 5
+- [ ] S6 先用 1 号码 yaw 小步对准再执行不含转弯的 `RETURN_ROUTE_SEQ`，返程结束等起点码 5
 - [ ] 低电策略已确认（当前 S2“未载样才返航”在新流程中不可达，报告要写清）
 - [ ] 每个循环都有 retry 上限和失败去向
 - [ ] S9 能演示：摔倒 / 堵转 / 抓空 / 侧移超时 四种触发
@@ -37,7 +38,7 @@
 ## 四、代码（20 分）
 
 - [ ] `python main.py --check` 通过
-- [ ] `python -m unittest discover -s tests` 全绿（当前 23 个）
+- [ ] `python -m unittest discover -s tests` 全绿（当前 28 个）
 - [ ] `python main.py --demo` 能跑完 S0→S8
 - [ ] B 的 `perception/wall.py`、C 的四段 `*_SEQ_*` 已提交后，`python3 main.py` 能真机复现
 - [ ] 关键参数都在 `config/params.py`，现场能改
@@ -73,7 +74,7 @@
 2. 出舱抓 A；没有视觉确认就演示 S1 重试到 3 次 → S9
 3. 把机器人放到 S2：演示中转码 1 之前必须经过两次 WALL_NEAR/WALL_LOST，不能提前放 A
 4. 人工复位，演示 S9 停机动作与播报
-5. 口述完整链路：S2 看到中转码 1 → S5 放 A → S4 抓 B → S6 掉头返航 → 看到起点码 5 → S7 对接 → S8
+5. 口述完整链路：S2 看到中转码 1 → S5 放 A → S4 抓 B → S6 用 1 号码 yaw 对准后返航 → 看到起点码 5 → S7 对接 → S8
 
 **这套保底能拿到设计分（60 分）的地基**：状态图完整、优先级清楚、超时重试有上限、S9 能演示。
 先保这个，再去抠成功率。

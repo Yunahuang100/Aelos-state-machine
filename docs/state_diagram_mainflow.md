@@ -51,4 +51,4 @@ stateDiagram-v2
 1. S4 只抓 B；A 在 S1 抓。
 2. S3 的职责从“避障绕行”变为“侧移过弯”。
 3. S2/S3 的退出不再依赖黑线，依赖 TAG 和 WALL 事件。
-4. S6 的导航由 C 的掉头/返程侧移序列完成，S6 本身等起点码 ID5。
+4. S6 先由 C 的 `RETURN_PREP_SEQ` 退到返程线，再用 1 号码 yaw 小步对准；对准后执行不含转弯的 `RETURN_ROUTE_SEQ`，最后等起点码 ID5。

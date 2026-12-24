@@ -20,7 +20,7 @@
 S0 识别起点码 5、启动 → S1 出舱抓 A → S2 去程（直行 + 看墙）
                    ↕ WALL_NEAR / WALL_LOST
                   S3 侧移过弯
-S2 看到中转码 1 → S5 放 A → S4 抓 B → S6 掉头返航 → S7 对接 → S8
+S2 看到中转码 1 → S5 放 A → S4 抓 B → S6 先对准返程朝向，再返航 → S7 对接 → S8
 异常/急停/摔倒 → S9
 ```
 
@@ -29,7 +29,8 @@ S2 看到中转码 1 → S5 放 A → S4 抓 B → S6 掉头返航 → S7 对接
 - **S1 抓 A 的顺序**：在营内确认起点码 5 并启动，出舱后再抓 A。
 - **S2/S3 不写死侧移步数**：S2 每个 `TICK` 向东走一步；`WALL_NEAR` 进入 S3，S3 每个 `TICK` 侧移一步，`WALL_LOST` 回 S2。
 - **S4 抓 B、S5 放 A**：S2 看到中转码 1 后先放 A，再转向 B 抓取。
-- **S6 返航**：C 的掉头/返程侧移动作序列完成后，等起点码 5，放 B、对接。
+- **S6 返航**：抓完 B 先由 C 的 `RETURN_PREP_SEQ` 退到返程线；S6 用 1 号码 yaw 小步对准朝西，对准后才执行不含转弯的 `RETURN_ROUTE_SEQ`，等起点码 5，放 B、对接。
+- S6 的 1 号码目标 yaw、转向符号和容差都在 `config/params.py`，标定完成前（`RETURN_ALIGN_CALIBRATED=False`）`main.py` 拒绝启动真机。
 - S3 仍承担新方案里的“绕墙”职责；旧的障碍绕行/丢线搜索状态已被替换。
 
 ## 30 秒上手（不需要机器人）
@@ -38,24 +39,73 @@ S2 看到中转码 1 → S5 放 A → S4 抓 B → S6 掉头返航 → S7 对接
 python main.py --demo     # 跑一遍完整的假任务：S0 → S8，打印每一次转移
 python main.py --check    # 转移表自检：孤立状态 / 非法出口 / 被屏蔽却写了行 / 安全转移漏覆盖……
 python main.py --table    # 从代码导出报告用的转移表到 docs/state_table.md
-python -m unittest discover -s tests -v   # 23 个离线用例
+python -m unittest discover -s tests -v   # 50 个离线用例
 ```
 
 新方案状态机逻辑（事件、优先级、转移表、TICK 超时、侧移重试）已经可以在电脑上验证。
-**真机主循环暂不启动**：当前仓库还缺 B 的 `perception/wall.py` 和 C 的四段动作序列
-（`A_APPROACH_SEQ`、`B_APPROACH_SEQ`、`TURNAROUND_SEQ`、`RETURN_ROUTE_SEQ`）；
-`main.py` 会列出缺失项并拒绝启动，避免用未标定动作指挥真机。
+**完整真机主循环仍被缺项保护拦住**：C 的 `RETURN_ROUTE_SEQ` 还没有回填，S6 的 1 号码 yaw
+标定也未完成；B 的墙感知和部分感知/测试脚本已提交。`main.py` 会列出缺失项并拒绝启动，
+避免用未标定动作指挥真机。
+
+### 分段调试：假定已经抓取 A，走到中转区
+
+只验证去程 S2/S3 到 1 号码，不需要先完成抓 A、放 A 或返程：
+
+```bash
+# 机器人需在起点、朝东，A 已夹紧；运行中按提示确认后再开始
+python3 main.py --after-a
+```
+
+- 状态机直接从 S2 开始，`loaded=True`；
+- 使用 B 的头部相机墙判据，阈值按抱箱姿势和阶段切换：墙1前 near 0.30、墙2前 near 0.20（临时）、第 1 次 lost 0.18、第 2 次 lost 0.13；
+- 到 1 号码停距内进入 S5，但**不执行放 A**，脚本立即结束，由人工接管；
+- 该模式跳过 S0/S1，不走起点码 5 和抓 A 流程；只用于去程分段调试。
+
+### 上位机网页看板（可离线）
+
+电脑上运行 Python 上位机，浏览器打开 `http://127.0.0.1:8000`：
+
+```bash
+# 1. Mock：没有机器人也能看完整界面
+python host/web_dashboard.py --source mock
+
+# 2. Replay：回放机器人录下来的 JSONL（仓库带一份示例）
+python host/web_dashboard.py --source replay --replay-file host/sample_after_a.jsonl
+
+# 3. Live：机器人先开状态服务，再在电脑上连接
+# 机器人端：
+python3 main.py --after-a --host-link --telemetry-log logs/after_a.jsonl
+# 电脑端：
+python host/web_dashboard.py --source live --robot 机器人IP --robot-port 8765
+```
+
+- 机器人端用 `bridge/host_link.py` 在 TCP 8765 上发 JSON 状态快照；
+- PC 上位机有 Mock / Replay / Live 三种数据源，浏览器看到的是真实 FSM/Env/感知数据；
+- 看板显示状态、墙 `full`、AR 码、最近事件和估算路线位置；
+- Live 模式可发暂停 / 继续 / 急停；Mock/Replay 模式控制按钮禁用；
+- 位置只是 `mission/pose.py` 的粗略估算，不是真实定位；
+- JSONL 日志用 `--telemetry-log` 生成，可离线回放。
 
 ## 目录
 
 ```text
 aelos-moon-fsm/
-├── main.py                 入口：--demo / --check / --table / 真机主循环（有缺项保护）
+├── main.py                 入口：--demo / --check / --table / --after-a / 真机主循环（有缺项保护）
 ├── mission/
 │   ├── state_defs.py       ★ 定义层：状态 / 事件 / 优先级 / 屏蔽矩阵 / 超时 / Env
 │   ├── fsm.py              ★ 逻辑层：TABLE 唯一事实源 + 引擎（一次 tick 只走一条）
 │   ├── actions.py          封装层：语义动作（nav_forward_step / side_shift_step / begin_grasp_a …）
+│   ├── pose.py             看板用估算位置（状态 + 步幅，不是真实定位）
 │   └── sim.py              假世界 + 脚本（全链路 / 抓 A 重试 / 侧移重试 / 摔倒）
+├── bridge/
+│   ├── host_link.py        机器人端 TCP 8765 状态服务 + JSONL 日志
+│   ├── telemetry.py        状态机快照 → 上位机 JSON
+│   └── speech.py           语音播报
+├── host/
+│   ├── web_dashboard.py    PC 上位机：本地 HTTP + Mock/Replay/Live 数据源
+│   ├── mock_data.py        Mock 序列
+│   ├── index.html          浏览器看板
+│   └── sample_after_a.jsonl 回放示例
 ├── perception/
 │   ├── line.py             旧版循迹，未接入新状态机（保留历史代码）
 │   └── markers.py          AR Tag：ID / 距离 / 偏角 + 连续帧确认
@@ -73,7 +123,7 @@ aelos-moon-fsm/
     ├── state_table.md      自动导出的转移表（报告直接粘）
     ├── state_diagram.md    Mermaid 状态图（报告截图用）
     ├── state_diagram_20261221.png  新方案主状态图（起点码5/中转码1，报告可直接用）
-    ├── state_diagram_full_20261221.png  全量状态图（46 条转移，对照用）
+    ├── state_diagram_full_20261221.png  全量状态图（48 条转移，对照用）
     ├── state_diagram_mainflow.md  正文骨干图源码
     ├── architecture.md     分层与数据流
     ├── roles.md            分工与答辩题分配（需按 12/16 最新分工更新）
@@ -94,7 +144,7 @@ aelos-moon-fsm/
 **C 的动作序列（在 `arm/grasp.py`）**
 
 - `GRASP_SEQ`、`PLACE_SEQ`、`RETURN_SEQ`：已有实测耗时的旧动作链，仍作为占位基准。
-- 新方案待补：`A_APPROACH_SEQ`、`B_APPROACH_SEQ`、`TURNAROUND_SEQ`、`RETURN_ROUTE_SEQ`。
+- 新方案待补：`A_APPROACH_SEQ`、`B_APPROACH_SEQ`、`RETURN_PREP_SEQ`、`RETURN_ROUTE_SEQ`。
   这几项当前为空，动作层会打印 `[TODO-C]`，不会瞎走到真机。
 
 **超时/重试**
@@ -138,6 +188,7 @@ Row(S2, "TAG", lambda e: e.tag == P.TAG_TRANSFER_ID and e.loaded and e.dist <= P
 - 码距/停距、黄墙阈值、A/B HSV 仍需 B 用现场数据标定；当前 `TAG_STOP_DIST`、`WALL_*` 是占位值。
 - 动作耗时也不齐：`Box_move_left/right` 只有步幅，没有单步耗时；C 回填前，S3 相关超时不用于真机。
 - 语音：树莓派无 `espeak`、`aplay` 只有 HDMI；主控板自带播放动作尚未接入，当前播报会退回打印/TODO。
+- S6 的 1 号码目标 yaw / 转向符号还是占位；`RETURN_ALIGN_CALIBRATED=False` 时无法启动真机。B 抓取前的 90° 也还没有接入 B HSV 视觉闭环。
 - S2 的低电量“未载样才提前返航”沿用了旧规则；新流程从 S1 起已抱 A，这条分支在正常流程中不可达，
   低电策略需要下一轮与 B/C 一起定。
 

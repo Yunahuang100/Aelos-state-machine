@@ -18,10 +18,12 @@ from arm.grasp import (
     B_APPROACH_SEQ,
     GRASP_SEQ,
     PLACE_SEQ,
+    RETURN_PREP_SEQ,
     RETURN_ROUTE_SEQ,
     RETURN_SEQ,
-    TURNAROUND_SEQ,
 )
+
+from config import params as P
 
 
 # ---------------------------------------------------------------- 通用小工具
@@ -165,7 +167,14 @@ def end_side_out(fsm, env):
 
 
 def begin_place_a(fsm, env):
-    """S2→S5：进入放置状态就执行第一次放置（不能等 25s 超时后才动作）。"""
+    """S2→S5：进入放置状态就执行第一次放置（不能等 25s 超时后才动作）。
+
+    调试模式 stop_at_transfer 下只进入 S5、不执行 PLACE_SEQ，
+    由 main.py 立刻停下交给人工接管；正常任务不设置该标记。
+    """
+    if fsm.flags.get("stop_at_transfer"):
+        print("    [调试] 已到中转区，停在该位置等待人工接管（不执行放 A）")
+        return
     _run(fsm, PLACE_SEQ)
 
 
@@ -186,10 +195,37 @@ def regrasp_b(fsm, env):
 
 
 def grasp_b_return(fsm, env):
-    """S4→S6：B 已夹紧 → 记录载荷 → 按 C 的返程序列掉头/侧移/回基地。"""
+    """S4→S6：B 已夹紧 → 记录载荷 → 后退到返程线，先不转向、不跑返程。"""
     fsm.loaded = True
-    fsm.say("样本B抓取成功，准备掉头返航")
-    _run_optional(fsm, TURNAROUND_SEQ, "中转区180°掉头")
+    fsm.say("样本B抓取成功，准备返程")
+    _run_optional(fsm, RETURN_PREP_SEQ, "抓B后后退到返程线")
+
+
+def align_return_step(fsm, env):
+    """S6 TICK：用 main 填好的 1 号码 yaw 误差做一步小步转向。
+
+    `heading_error` 正数表示目标 yaw 大于当前 yaw；具体左右方向由 B 实测的
+    `TURN_LEFT_INCREASES_YAW` 决定。看不到 1 号码（heading_ok=False 且误差为 0）
+    或误差已进入容差时，本步不动，交给 S6 超时/HEADING_OK 处理。
+    """
+    err = env.heading_error
+    if env.heading_ok or err == 0.0:
+        return
+    if P.TURN_LEFT_INCREASES_YAW is None:
+        print("    [TODO-B] TURN_LEFT_INCREASES_YAW 尚未标定，无法选择转向方向")
+        return
+
+    if err > 0:
+        action = "box_turn_left_small" if P.TURN_LEFT_INCREASES_YAW else "box_turn_right_small"
+    else:
+        action = "box_turn_right_small" if P.TURN_LEFT_INCREASES_YAW else "box_turn_left_small"
+    fsm.do(action)
+
+
+def start_return_route(fsm, env):
+    """S6 HEADING_OK：yaw 对准完成，开始执行不含转弯的返程路线。"""
+    fsm.flags["return_route_started"] = True
+    fsm.say("返程航向已对准，开始返回基地")
     _run_optional(fsm, RETURN_ROUTE_SEQ, "返程直行+反向侧移")
 
 
@@ -203,10 +239,16 @@ def replace_a(fsm, env):
 
 
 def turn_back(fsm, env):
-    """S2 低电且未载样时提前返航。当前分支在新流程中不可达，保留给后续低电策略。"""
+    """S2 低电且未载样时提前返航。
+
+    当前分支在新流程中不可达（S1 起已抱 A），保留给后续低电策略。
+    它没有经过 S6 的 1 号码 yaw 对准，因此不能当正常返程验证。
+    """
     fsm.say("电量不足，提前返航")
-    _run_optional(fsm, TURNAROUND_SEQ, "提前返航掉头")
+    _run_optional(fsm, RETURN_PREP_SEQ, "提前返航后退")
     _run_optional(fsm, RETURN_ROUTE_SEQ, "提前返航路线")
+    # 该分支不可达；设置标记仅防止 S6 在异常测试中重复跑返程路线。
+    fsm.flags["return_route_started"] = True
 
 
 def deliver_at_start(fsm, env):

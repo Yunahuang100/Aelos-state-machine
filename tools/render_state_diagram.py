@@ -140,7 +140,7 @@ def build():
            "码导航 + 全程朝东 + ②④侧移过弯 + 摆 A 取 B"
            "　｜　S0–S9　｜　2026-12-21", 29, False, SUB)
     c.text((184, 174), "依据 mission/fsm.py 的 TABLE 绘制；本图为主干图，"
-                       "全部 46 条转移见 docs/state_table.md", 22, False, MUTED)
+                       "全部 48 条转移见 docs/state_table.md", 22, False, MUTED)
 
     # ---------------------------------------------------------------- 图例
     lx, ly, lw, lh = 2170, 54, 650, 172
@@ -170,7 +170,7 @@ def build():
     c.state(2280, 1190, "S4", "抓取 B",
             "仅从 S5 进入\nGRASP_OK 后转 S6")
     c.state(1580, 1190, "S6", "返航",
-            "C 的掉头/返程序列\n到基地等起点码 5")
+            "抓B后退到返程线\n1号yaw对准后返程")
     c.state(880, 1190, "S7", "充电对接",
             "DOCK_OK 后进入 S8\n重试上限 3 次")
     c.state(180, 1190, "S8", "任务结束",
@@ -211,7 +211,7 @@ def build():
             fill="#FFFBF5", first_color=ORANGE_D)
     c.label(2360, 890, ["P3 · PLACE_OK", "转向 B、抓取"], border=BLUE,
             fill="#F8FBFF", first_color=BLUE_D)
-    c.label(2200, 1070, ["P3 · GRASP_OK（prev_state=S5）", "掉头返航"])
+    c.label(2200, 1070, ["P3 · GRASP_OK（prev_state=S5）", "进入 S6 返程准备/对准"])
     c.label(1500, 1070, ["P3 · TAG ID5 起点码 ≤ 停距", "有载放 B / 对准充电坞"])
     c.label(800, 1070, ["P3 · DOCK_OK", "任务完成"])
     c.label(290, 1000, ["RESET（P0）", "S8 → S0"], border="#94A3B8",
@@ -235,10 +235,10 @@ def build():
     c.d.line((180, 1830, 2820, 1830), fill=BORDER, width=2)
     c.text((180, 1850), "说明", 25, True, INK)
     notes = [
-        "TICK 步进（P7）：S1 抓 A（≤3 次）、S2 向东一步、S3 侧移一步（≤24 步）；视觉/安全事件优先于 TICK。",
+        "TICK 步进（P7）：S1 抓 A（≤3 次）、S2 向东一步、S3 侧移一步（≤24 步）、S6 用 1 号码 yaw 小步对准；视觉/安全事件优先于 TICK。",
         "S4 仅由 S5 进入；仅当 prev_state=S5 时 GRASP_OK 才允许回 S6。侧移/抓放失败、超时均转 S9。",
         "特殊：S0 电量 <30% 留坞；S2 的低电提前返航（仅未载样，旧规则）在新流程中正常不可达。",
-        "RESET（P0）：S8 / S9 → S0 重新自检。S6 的掉头/返程侧移由 C 的序列完成；完整条件见 docs/state_table.md。",
+        "S6 内先对准朝向（HEADING_OK），再执行无转弯返程（RETURN_ROUTE_SEQ）；随后等起点码 5 放 B、对接。完整条件见 docs/state_table.md。",
     ]
     for i, note in enumerate(notes):
         c.text((180, 1890 + i * 36), "• " + note, 22, False, SUB)

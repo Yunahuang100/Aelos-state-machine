@@ -30,7 +30,7 @@
 | S3 侧移过弯 | P7 | `not e.wall_lost and e.retry < RETRY_LIMIT[S3]` | side_shift_step | S3 侧移过弯 | 每个 tick 侧移一步；WALL_LOST 优先于 TICK |
 | S4 抓取样本 | P0 | `e.fall` | stop_fold | S9 安全停机 | 抓 B 中摔倒：收臂、静止 |
 | S4 抓取样本 | P0 | `e.estop` | stop_fold | S9 安全停机 | 抓 B 中急停 / 堵转 |
-| S4 抓取样本 | P3 | `e.grasp_ok and e.prev_state == S5` | grasp_b_return | S6 返航导航 | 视觉双帧确认 B 已夹紧 → 掉头/返航，开始返程 |
+| S4 抓取样本 | P3 | `e.grasp_ok and e.prev_state == S5` | grasp_b_return | S6 返航导航 | 视觉双帧确认 B 已夹紧 → S6 先退到返程线，再用 1 号码 yaw 对准 |
 | S4 抓取样本 | P6 | `e.retry >= RETRY_LIMIT[S4]` | say_grasp_fail | S9 安全停机 | 重抓 B 3 次仍失败 → 停机 |
 | S4 抓取样本 | P6 | `e.t > TIMEOUT_S[S4]` | regrasp_b | S4 抓取样本 | 60s 未确认：重抓 B，retry+1 |
 | S5 中转放置 | P0 | `e.fall` | stop_fold | S9 安全停机 | 放 A 中摔倒 |
@@ -40,8 +40,10 @@
 | S5 中转放置 | P6 | `e.t > TIMEOUT_S[S5]` | replace_a | S5 中转放置 | 25s 未成功：微调后重试，retry+1 |
 | S6 返航导航 | P0 | `e.fall` | stop_fold | S9 安全停机 | 返航中摔倒 |
 | S6 返航导航 | P0 | `e.estop` | stop_fold | S9 安全停机 | 返航中急停 / 堵转 |
-| S6 返航导航 | P3 | `e.tag == TAG_START_ID and e.dist <= TAG_STOP_DIST["ID5"]` | deliver_at_start | S7 充电对接 | 回到起点：有载放 B、空载直接对准（不许空放/谎报） |
-| S6 返航导航 | P6 | `e.t > TIMEOUT_S[S6]` | say_timeout | S9 安全停机 | 返航 180s 兜底 |
+| S6 返航导航 | P3 | `not e.flags.get("return_route_started") and e.heading_ok` | start_return_route | S6 返航导航 | 1号码 yaw 进入容差 → 开始返程路线 |
+| S6 返航导航 | P3 | `e.flags.get("return_route_started") and e.tag == TAG_START_ID and e.dist <= TAG_STOP_DIST["ID5"]` | deliver_at_start | S7 充电对接 | 返程路线已开始且看到起点码 5 到停距 → 放 B、对接 |
+| S6 返航导航 | P6 | `e.t > TIMEOUT_S[S6]` | say_timeout | S9 安全停机 | 返程准备/返程 180s 兜底 |
+| S6 返航导航 | P7 | `not e.flags.get("return_route_started") and not e.heading_ok` | align_return_step | S6 返航导航 | 返程前每个 tick 用 1 号码 yaw 小步对准；对准后 HEADING_OK |
 | S7 充电对接 | P0 | `e.fall` | stop_fold | S9 安全停机 | 对接中摔倒 |
 | S7 充电对接 | P0 | `e.estop` | stop_fold | S9 安全停机 | 对接中急停 / 堵转 |
 | S7 充电对接 | P3 | `e.dock_ok` | say_dock_ok | S8 任务结束 | 充电信号 / 对接到位 → 任务结束 |

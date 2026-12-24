@@ -54,7 +54,7 @@ class Sim:
 
 # 正常全流程：
 # S0(起点码5) → S1(抓A) → S2(去程) → S3(侧移1) → S2 → S3(侧移2) → S2
-# → S5(放A) → S4(抓B) → S6(返航) → S7(对接) → S8
+# → S5(放A) → S4(抓B) → S6(先1号码yaw对准，再返航) → S7(对接) → S8
 FULL_MISSION = [
     (1.0, {"tag": 5, "bat": 0.90}, 0),
     (0.2, {}, 1),
@@ -67,6 +67,7 @@ FULL_MISSION = [
     (0.2, {"tag": 1, "dist": 0.28}, 2),
     (0.2, {"place_ok": True}, 5),
     (0.2, {"grasp_ok": True}, 4),
+    (0.2, {"tag": 1, "heading_ok": True}, 6),   # S6 HEADING_OK：1号码 yaw 对准
     (0.2, {"tag": 5, "dist": 0.28}, 6),
     (0.2, {"dock_ok": True}, 7),
     (0.2, {}, 8),

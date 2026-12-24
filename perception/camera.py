@@ -4,6 +4,7 @@
 订阅：
     /chest/ar_pose_marker     (ar_track_alvar_msgs/AlvarMarkers)  -> read_tag()
     /usb_cam_chest/image_raw  (sensor_msgs/Image)                 -> read()
+    /usb_cam_head/image_raw   (sensor_msgs/Image)                 -> read_head()
 
 话题名现场用
     rostopic list | grep -E "ar_pose|image_raw"
@@ -28,6 +29,7 @@ class Camera:
                  head_topic="/usb_cam_head/image_raw"):
         self._lock = threading.Lock()
         self._frame = None
+        self._head_frame = None
         self._tag = None           # (monotonic, {"id","dist","yaw"})
         self._bridge = None
         rospy.Subscriber(tag_topic, AlvarMarkers, self._on_tag, queue_size=1)
@@ -53,6 +55,25 @@ class Camera:
     def read(self):
         with self._lock:
             return self._frame
+
+    def _on_head(self, msg):
+        """头部相机回调：黄墙感知用这一帧，不要和胸部相机帧混用。"""
+        if self._bridge is None:
+            try:
+                from cv_bridge import CvBridge
+                self._bridge = CvBridge()
+            except Exception:
+                return
+        try:
+            frame = self._bridge.imgmsg_to_cv2(msg, desired_encoding="bgr8")
+        except Exception:
+            return
+        with self._lock:
+            self._head_frame = frame
+
+    def read_head(self):
+        with self._lock:
+            return self._head_frame
 
     # ---------------------------------------------------------------- 码
     def _on_tag(self, msg):

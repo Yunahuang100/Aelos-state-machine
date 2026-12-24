@@ -4,19 +4,22 @@
 状态机只认 WallState.near / .lost，不关心图像怎么算。
 
 判据（头部相机 /usb_cam_head/image_raw，full = 黄色像素占整幅比例）：
-    WALL_NEAR : full > WALL_NEAR_RATIO 连续 N 帧  → S2 进入侧移
-    WALL_LOST : full < WALL_LOST_RATIO 连续 N 帧  → S3 结束侧移
+    WALL_NEAR : full > 当前直行阈值 连续 N 帧     → S2 进入侧移
+    WALL_LOST : full < 当前侧移阈值 连续 N 帧     → S3 结束侧移
+    main.py 会按 out_sides 切换：墙1前 near 0.30；墙2前 near 0.20（临时）；
+    第 1 次侧移 lost 0.18，第 2 次侧移 lost 0.13。
 
 为什么不判 ratio == 0 / lower / bottom_touch：
     · 实测过墙后 ratio 不归零（0.20~0.37），只能用「谷底」阈值；
     · touch 全程 = 1、lower ≈ 0.998（饱和）、top 也区分不开；
     → 只有 full 单调可用，靠阈值 + 连续帧确认。
 
-实测（docs/perception/03_wall_criteria.md / 05_box_pose_thresholds.md，头部相机）：
-    手臂放下：准备侧移 0.557 / 0.50，谷底 0.147 / 0.134，阈值 near 0.45、lost 0.20
-    抱箱姿势（BoxForward1s/Box_move_left 抬手挡相机下半）：near 0.30、lost 0.18 / 0.13
-    （0.18 第 1 次左移、0.13 第 2 次右移；A 在 S3 用 set_lost_ratio 按 out_sides 切换）
-    连续 3 帧（≈0.1s @30fps）确认；噪声 σ：P3 0.0029 / P4 0.0002
+实测（抱箱姿势，docs/perception/05_box_pose_thresholds.md）：
+    直走：full 0.152 → 0.324（6~7 步到 0.30）
+    第 1 次侧移（左）：降到 0.170，按 <0.18 停
+    第 2 次侧移（右）：按 <0.13 停
+    阈值：near 0.30、第1次 lost 0.18、第2次 lost 0.13、连续 3 帧
+    注意：手臂放下时的旧标定 0.45 / 0.20 不适用于抱箱姿势。
 """
 
 from dataclasses import dataclass
@@ -44,9 +47,9 @@ class WallDetector:
         self.hsv_low = tuple(hsv_low)
         self.hsv_high = tuple(hsv_high)
         self.near_ratio = float(near_ratio if near_ratio is not None
-                                else getattr(P, "WALL_NEAR_RATIO", 0.45))
+                                else getattr(P, "WALL_NEAR_RATIO", 0.30))
         self.lost_ratio = float(lost_ratio if lost_ratio is not None
-                                else getattr(P, "WALL_LOST_RATIO", 0.20))
+                                else getattr(P, "WALL_LOST_RATIO", 0.18))
         self.confirm_frames = int(confirm_frames if confirm_frames is not None
                                   else getattr(P, "WALL_LOST_FRAMES", 3))
         self._above = 0
@@ -71,6 +74,20 @@ class WallDetector:
         ratio = float(cv2.countNonZero(mask)) / float(h * w)
         return self.update_ratio(ratio)
 
+    def set_near_ratio(self, ratio: float) -> None:
+        """切换当前直行阶段的 WALL_NEAR 阈值；换阈值时清掉旧计数。"""
+        ratio = float(ratio)
+        if ratio != self.near_ratio:
+            self.near_ratio = ratio
+            self._above = 0
+
+    def set_lost_ratio(self, ratio: float) -> None:
+        """切换当前侧移的 WALL_LOST 阈值；换阈值时清掉旧计数，避免跨阶段误判。"""
+        ratio = float(ratio)
+        if ratio != self.lost_ratio:
+            self.lost_ratio = ratio
+            self._below = 0
+
     def update_ratio(self, ratio: float) -> WallState:
         """直接喂 ratio（离线测试用）。"""
         self._above = self._above + 1 if ratio > self.near_ratio else 0
@@ -80,12 +97,3 @@ class WallDetector:
             near=self._above >= self.confirm_frames,
             lost=self._below >= self.confirm_frames,
         )
-
-    def set_lost_ratio(self, ratio: float) -> None:
-        """切换 WALL_LOST 阈值（S3 第 2 次侧移用 WALL_LOST_RATIO_2=0.13）。"""
-        self.lost_ratio = float(ratio)
-        self._below = 0
-
-    def set_near_ratio(self, ratio: float) -> None:
-        self.near_ratio = float(ratio)
-        self._above = 0

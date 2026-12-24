@@ -14,8 +14,13 @@ import argparse
 import sys
 import time
 
+from config import params as P
+from bridge.host_link import HostLink
+from bridge.telemetry import build_snapshot
 from mission.fsm import FSM
+from mission.pose import PoseEstimator
 from mission.sim import FULL_MISSION, FALL_AND_RESET, GRASP_RETRY_EXHAUST, Clock, Sim
+from mission.state_defs import S2, S5, S9
 
 
 def run_demo():
@@ -56,26 +61,32 @@ def run_table():
     return export_state_table.main([])
 
 
-def run_real():
+def run_real(after_a=False, host_link=False, host_port=8765, telemetry_log=None):
     """真机主循环骨架。
 
-    新方案需要 B 的 perception/wall.py（WALL_NEAR/WALL_LOST）和 C 的四段动作序列。
-    缺任何一项时直接拒绝启动，避免拿着未标定的状态机去指挥真机。
+    after_a=True 是分段调试入口：假定机器人已经抓住 A，直接从 S2 去程导航开始，
+    只检查到中转区的必需项（B 的墙感知、相机和 A 码读取），到 S5 后不执行放 A，
+    交给人工接管。正常任务仍从 S0 启动，缺项保护保持原样。
+    host_link=True 时开放 TCP 状态服务；telemetry_log 可独立写 JSONL 供回放。
     """
     import rospy
     rospy.init_node("aelos_fsm", anonymous=True)
 
     from arm import DryRunArm
-    from arm.grasp import (A_APPROACH_SEQ, B_APPROACH_SEQ, RETURN_ROUTE_SEQ,
-                           TURNAROUND_SEQ)
+    from arm.grasp import (A_APPROACH_SEQ, B_APPROACH_SEQ, RETURN_PREP_SEQ,
+                           RETURN_ROUTE_SEQ)
 
+    real_arm = True
     try:
-        from arm.ros_arm import RosArm as Arm  # 只有机器人上才有这两个 import
+        from arm.ros_arm import RosArm as Arm  # 只有机器人上才有
+    except ImportError:
+        real_arm = False
+        print("没有找到 arm.ros_arm：现在跑的是空壳模式，语音播报不会生效。")
+        Arm = DryRunArm
+    try:
         from perception.camera import Camera
     except ImportError:
-        print("没有找到 arm.ros_arm / perception.camera：现在跑的是空壳模式。")
-        print("真机上按 arm/__init__.py 的说明把 RosArm 和 Camera 补上。")
-        Arm, Camera = DryRunArm, None
+        Camera = None  # 摄像头模块未接时仅失去视觉，不影响动作与语音
 
     from perception.markers import MarkerReader
 
@@ -85,40 +96,156 @@ def run_real():
     except ImportError:
         WallDetector = None
         missing.append("B：perception/wall.py（WALL_NEAR / WALL_LOST）")
-    if not A_APPROACH_SEQ:
-        missing.append("C：arm/grasp.py 的 A_APPROACH_SEQ（出舱到 A 前）")
-    if not B_APPROACH_SEQ:
-        missing.append("C：arm/grasp.py 的 B_APPROACH_SEQ（放 A 后转向/靠近 B）")
-    if not TURNAROUND_SEQ or not RETURN_ROUTE_SEQ:
-        missing.append("C：arm/grasp.py 的 TURNAROUND_SEQ / RETURN_ROUTE_SEQ（掉头、返程侧移）")
+
+    if after_a:
+        # 分段调试：跳过抓A/放A/返程，只检查去程导航必需的感知和真机动作层。
+        if Camera is None or not hasattr(Camera, "read_head"):
+            missing.append("B：perception/camera.py 缺少头部相机读取 read_head()")
+        if WallDetector is None or not hasattr(WallDetector, "set_lost_ratio"):
+            missing.append("B：perception/wall.py 缺少按侧移阶段切换 WALL_LOST 阈值的接口")
+        if not real_arm:
+            missing.append("真机动作层：arm/ros_arm.py 未加载，不能执行真实行走")
+    else:
+        if not A_APPROACH_SEQ:
+            missing.append("C：arm/grasp.py 的 A_APPROACH_SEQ（出舱到 A 前）")
+        if not B_APPROACH_SEQ:
+            missing.append("C：arm/grasp.py 的 B_APPROACH_SEQ（放 A 后转向/靠近 B）")
+        if not RETURN_PREP_SEQ or not RETURN_ROUTE_SEQ:
+            missing.append("C：arm/grasp.py 的 RETURN_PREP_SEQ / RETURN_ROUTE_SEQ（抓B后后退、返程直行/侧移）")
+        if not P.RETURN_ALIGN_CALIBRATED:
+            missing.append("B/A：1号码朝西 yaw 目标、容差、转向符号尚未标定（config/params.py）")
+
     if missing:
         print("新方案真机主循环暂不启动：以下输入/动作尚未提交，")
         print("直接跑会让状态机停在 S1/S2 或按空序列等待，不能当作联调成功。")
         for item in missing:
             print("  - " + item)
-        print("请先运行 python main.py --check / --demo；B、C 提交后再接真机。")
+        if after_a:
+            print("本次是 --after-a 去程调试；先补 B 的感知/相机和真机动作层。")
+        else:
+            print("请先运行 python main.py --check / --demo；B、C 提交后再接真机。")
         return 2
 
     arm = Arm()
-    fsm = FSM(arm=arm)
+    if after_a:
+        # 假定已经抓到 A：跳过 S0/S1，直接进入 S2；到达 S5 后由本脚本人工接管。
+        fsm = FSM(arm=arm, initial_state=S2, initial_loaded=True)
+        fsm.flags["stop_at_transfer"] = True
+    else:
+        fsm = FSM(arm=arm)
     marker = MarkerReader()
     wall = WallDetector()
     cam = Camera() if Camera else None
 
-    print("进入主循环（Ctrl+C 退出）。在营内等起点码 5，确认后启动并出舱抓 A。")
-    while True:
-        ts = marker.update(cam.read_tag() if cam else None)
-        ws = wall.update(cam.read_head() if cam else None)
-        env = fsm_env(ts, ws)
-        fsm.tick(env)
-        time.sleep(0.1)  # 10Hz；动作本身是阻塞的，不要再额外长 sleep
+    if after_a:
+        print("调试模式：假定已经抓取 A，从 S2 去程导航开始；机器人应在起点、朝东、A 已夹紧。")
+        print("到 1 号码进入停距后状态会进 S5，但不执行放 A，立刻停下等人工接管。")
+        if sys.stdin.isatty():
+            input("确认 A 已夹紧、机器人位置安全后按 Enter 开始...")
+        else:
+            print("非交互终端，2 秒后自动开始。")
+            time.sleep(2.0)
+    else:
+        print("进入主循环（Ctrl+C 退出）。在营内等起点码 5，确认后启动并出舱抓 A。")
+
+    pose = PoseEstimator()
+    link = None
+    if host_link or telemetry_log:
+        try:
+            link = HostLink(port=host_port, serve=bool(host_link),
+                            log_path=telemetry_log)
+        except OSError as exc:
+            print("[上位机] 状态服务启动失败：%s" % exc)
+            return 2
+
+    paused = False
+    host_estop = False
+    last_row = None
+    last_env = None
+    seq = 0
+    last_status = 0.0
+
+    try:
+        while True:
+            if link is not None:
+                for item in link.poll_commands():
+                    cmd = item.get("cmd")
+                    if cmd == "pause":
+                        paused = True
+                    elif cmd == "resume":
+                        paused = False
+                    elif cmd == "estop":
+                        host_estop = True
+                        paused = False
+
+            ts = marker.update(cam.read_tag() if cam else None)
+            # 抱箱姿势下墙阈值按阶段切换：
+            #   out_sides=0：墙1前 near 0.30 / 第1次侧移 lost 0.18；
+            #   out_sides>=1：墙2前 near 0.20（临时）/ 第2次侧移 lost 0.13。
+            out_sides = fsm.flags.get("out_sides", 0)
+            if getattr(P, "WALL_NEAR_RATIO_2", None) is not None:
+                world_near = P.WALL_NEAR_RATIO_2 if out_sides >= 1 else P.WALL_NEAR_RATIO
+                wall.set_near_ratio(world_near)
+            if getattr(P, "WALL_LOST_RATIO_2", None) is not None:
+                lost_ratio = P.WALL_LOST_RATIO_2 if out_sides >= 1 else P.WALL_LOST_RATIO
+                wall.set_lost_ratio(lost_ratio)
+            ws = wall.update(cam.read_head() if cam else None)
+            env = fsm_env(ts, ws)
+            if host_estop:
+                env.estop = True
+
+            if not paused:
+                row = fsm.tick(env)
+                if row is not None:
+                    last_row = row
+                    pose.update(row, fsm)
+                last_env = env
+
+            if link is not None:
+                snap_env = env if not paused or last_env is None else last_env
+                seq += 1
+                link.publish(build_snapshot(
+                    fsm, snap_env, ts, ws, wall, pose.snapshot(),
+                    mode="after-a" if after_a else "mission",
+                    paused=paused, last_row=last_row, seq=seq,
+                ))
+
+            if after_a:
+                now = time.monotonic()
+                if now - last_status >= 1.0:
+                    print("  [去程] S%d wall=%.3f near=%s lost=%s tag=%s dist=%.2f" % (
+                        fsm.state,
+                        float(getattr(ws, "ratio", 0.0)),
+                        bool(getattr(ws, "near", False)),
+                        bool(getattr(ws, "lost", False)),
+                        ts.tag_id if ts.stable else None,
+                        ts.dist,
+                    ))
+                    last_status = now
+
+            if after_a and fsm.state in (S5, S9):
+                if link is not None:
+                    time.sleep(0.3)  # 给状态服务一点时间发最后一条快照
+                print("-" * 60)
+                if fsm.state == S5:
+                    print("已到中转区（1号码停距内），未执行放 A，等待人工接管。")
+                    return 0
+                print("去程调试进入安全停机 S9，请检查日志后人工接管。")
+                return 2
+            time.sleep(0.1)  # 10Hz；动作本身是阻塞的，不要再额外长 sleep
+    except KeyboardInterrupt:
+        print("\n已停止主循环。")
+        return 0
+    finally:
+        if link is not None:
+            link.close()
 
 
 def fsm_env(tag_state, wall_state=None):
     """把感知读数装成 Env。动作确认（grasp_ok/place_ok/dock_ok）仍需 B/C 接入。"""
-    from mission.state_defs import Env
+    from mission.state_defs import Env, return_heading_error, return_heading_ok
 
-    return Env(
+    env = Env(
         tag=tag_state.tag_id if tag_state.stable else None,
         dist=tag_state.dist,
         yaw=tag_state.yaw,
@@ -134,6 +261,10 @@ def fsm_env(tag_state, wall_state=None):
         #   dock_ok=充电信号 / GPIO 读桩
         # 这些值当前没有真实来源，不能填假数据；所以真机主循环还缺 B/C 两段实现。
     )
+    err = return_heading_error(env)
+    env.heading_error = 0.0 if err is None else err
+    env.heading_ok = return_heading_ok(env)
+    return env
 
 
 def main(argv=None):
@@ -143,6 +274,14 @@ def main(argv=None):
     parser.add_argument("--table", action="store_true", help="导出状态转移表")
     parser.add_argument("--fall", action="store_true", help="离线演示：摔倒进 S9")
     parser.add_argument("--fail", action="store_true", help="离线演示：抓取重试到顶进 S9")
+    parser.add_argument("--after-a", action="store_true",
+                        help="真机分段调试：假定已抓 A，从 S2 去程导航到中转区后人工接管")
+    parser.add_argument("--host-link", action="store_true",
+                        help="开放 TCP 状态服务给 PC 上位机（默认端口 8765）")
+    parser.add_argument("--host-port", type=int, default=8765,
+                        help="上位机状态服务端口（默认 8765）")
+    parser.add_argument("--telemetry-log", default=None,
+                        help="把状态快照写成 JSONL 文件，供上位机回放")
     args = parser.parse_args(argv)
 
     if args.demo:
@@ -155,7 +294,8 @@ def main(argv=None):
         return run_check()
     if args.table:
         return run_table()
-    return run_real()
+    return run_real(after_a=args.after_a, host_link=args.host_link,
+                    host_port=args.host_port, telemetry_log=args.telemetry_log)
 
 
 if __name__ == "__main__":

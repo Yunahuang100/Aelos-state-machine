@@ -22,6 +22,14 @@ TAG_STOP_DIST = {
     "ID5": 0.30,   # 基地：起点/返程停下
 }
 
+# S6 返程航向闭环：用 1 号码 yaw 代替开环 90°/180° 转身。
+# TODO(B/A)：下面三个值必须由 B 实测后填写；“朝西时 1 号码的 yaw”、
+# 左右转方向符号、允许误差。标定完成前 main.py 会拒绝启动真机。
+RETURN_ALIGN_YAW_TARGET_DEG = 0.0     # 占位：机器人朝西时 1 号码的 yaw
+RETURN_ALIGN_YAW_TOL_DEG = 3.0        # 目标容差；B 实测后调整
+TURN_LEFT_INCREASES_YAW = True        # 占位：左转时 yaw 增大则为 True
+RETURN_ALIGN_CALIBRATED = False       # 标定完成后改成 True
+
 DOCK_DIST_M = 0.05           # 对接成功判定（或有充电信号时以信号为准）
 TAG_CONFIRM_FRAMES = 2       # 连续 N 帧识别结果一致才采信（防污损、反光误判）
 REALIGN_MAX_ROUNDS = 8       # 单次对接最多迭代几轮对准
@@ -69,7 +77,8 @@ LOW_BAT_RETURN = 0.25        # 低于此值且未载样 → 提前返航
 # 遮挡头部相机下半画面 → full 整体从 ~0.55 掉到 ~0.30。
 # 「手臂放下时」标定的 0.45 / 0.20 在抱箱姿势下不适用 → 改为下面这组。
 # （旧的头部静态标定数据见 docs/perception/03_wall_criteria.md）
-WALL_NEAR_RATIO = 0.30       # 抱箱姿势直走停（BoxForward1s，实测 6 步到 0.30 停）
+WALL_NEAR_RATIO = 0.30       # 第 1 次直走（墙1前）停（BoxForward1s，实测 6 步到 0.30 停）
+WALL_NEAR_RATIO_2 = 0.20      # 临时：第 2 次直走（墙2前）用，0.30 会撞墙2，先降这里；B 需按墙2前 full 重测
 WALL_LOST_RATIO = 0.18       # 第 1 次侧移（左，Box_move_left）停：full < 0.18
 WALL_LOST_RATIO_2 = 0.13     # 第 2 次侧移（右，Box_move_right）停：full < 0.13；A 按 out_sides 取
 WALL_LOST_FRAMES = 3         # 连续 N 帧确认（≈0.1s @30fps）；实测噪声 σ=0.003 / 0.0002
@@ -79,6 +88,16 @@ WALL_LOST_FRAMES = 3         # 连续 N 帧确认（≈0.1s @30fps）；实测�
 # ② 侧移约 40.25cm、④ 侧移约 45.25cm；Box_move_left 实测步幅约 2.6~2.7cm/次。
 # 24 步是给视觉判据留余量的结构上限，不是最终标定值；C 实测单步耗时后回填相关超时。
 SIDE_SHIFT_MAX_STEPS = 24
+
+# ---------------- 上位机位置估算（仅看板显示，不是真实定位） ----------------
+# 用状态 + 动作步数做粗略推算；步幅未单独标定，只用于看板“估算位置”。
+POSE_BOX_FORWARD_CM = 3.2
+POSE_BOX_SIDE_CM = 6.3
+POSE_EMPTY_FORWARD_CM = 3.2
+POSE_EMPTY_SIDE_CM = 6.3
+POSE_AFTER_SIDE1_Y_CM = 19.75
+POSE_AFTER_SIDE2_Y_CM = 65.0
+POSE_A_STAND_X_CM = 9.6
 
 # 新方案中 B 的转向/靠近、返程掉头和返程侧移由 C 的 *_SEQ_* 占位序列提供，
 # 参数未定，动作序列放在 arm/grasp.py，不能再用旧场地的 B_SIDE / B_TURN_STEPS 猜。
