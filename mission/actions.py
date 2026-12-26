@@ -74,6 +74,15 @@ def say_timeout(fsm, env):
     fsm.say("任务超时，已安全停机")
 
 
+def say_s2_timeout(fsm, env):
+    """S2 超时或墙前长时间没看到墙：区分提示，最终都进入 S9。"""
+    from .state_defs import s2_wall_search_failed
+    if s2_wall_search_failed(env):
+        fsm.say("墙前连续前进仍未找到前方黄墙，安全停机")
+    else:
+        fsm.say("任务超时，已安全停机")
+
+
 def say_grasp_fail(fsm, env):
     fsm.say("抓取失败，请人工检查样本")
 

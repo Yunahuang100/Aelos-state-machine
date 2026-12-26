@@ -45,6 +45,7 @@ from .state_defs import (
     S9,
     TIMEOUT_S,
     Env,
+    s2_wall_search_failed,
 )
 
 
@@ -89,7 +90,7 @@ TABLE: List[Row] = [
     Row(S2, "TAG", lambda e: e.tag == P.TAG_TRANSFER_ID and e.loaded and e.flags.get("out_sides", 0) >= 2 and e.dist <= P.TAG_STOP_DIST["ID1"], S5, "begin_place_a", "两次侧移后抱 A 且中转码 1 进入停距 → 放 A"),
     Row(S2, "WALL_NEAR", lambda e: e.wall_near and e.loaded and e.flags.get("out_sides", 0) < 2, S3, "begin_side_out", "E 向直行时前方黄墙进入近距 → 侧移过弯；两次侧移后不再触发"),
     Row(S2, "TICK", lambda e: e.loaded, S2, "nav_forward_step", "每个 tick 朝东走一步；墙/WALL/TAG 事件优先于 TICK"),
-    Row(S2, "TIMEOUT", lambda e: e.t > TIMEOUT_S[S2], S9, "say_timeout", "去程 120s 兜底（TICK 自环不重置计时）"),
+    Row(S2, "TIMEOUT", lambda e: e.t > TIMEOUT_S[S2] or s2_wall_search_failed(e), S9, "say_s2_timeout", "去程 120s 兜底；或墙前连续前进超过上限仍未看到墙（只在 out_sides=0/1 生效，过墙后与 S5 不触发）"),
 
     # ------------------------------------------------ S3 侧移过弯
     # ② 北侧移：墙 1 从视野里消失；④ 南侧移：墙 2 从视野里消失。

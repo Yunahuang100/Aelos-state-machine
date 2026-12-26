@@ -21,7 +21,7 @@
 | S2 去程导航 | P3 | `e.tag == TAG_TRANSFER_ID and e.loaded and e.flags.get("out_sides", 0) >= 2 and e.dist <= TAG_STOP_DIST["ID1"]` | begin_place_a | S5 中转放置 | 两次侧移后抱 A 且中转码 1 进入停距 → 放 A |
 | S2 去程导航 | P4 | `e.wall_near and e.loaded and e.flags.get("out_sides", 0) < 2` | begin_side_out | S3 侧移过弯 | E 向直行时前方黄墙进入近距 → 侧移过弯；两次侧移后不再触发 |
 | S2 去程导航 | P7 | `e.loaded` | nav_forward_step | S2 去程导航 | 每个 tick 朝东走一步；墙/WALL/TAG 事件优先于 TICK |
-| S2 去程导航 | P6 | `e.t > TIMEOUT_S[S2]` | say_timeout | S9 安全停机 | 去程 120s 兜底（TICK 自环不重置计时） |
+| S2 去程导航 | P6 | `e.t > TIMEOUT_S[S2] or s2_wall_search_failed(e)` | say_s2_timeout | S9 安全停机 | 去程 120s 兜底；或墙前连续前进超过上限仍未看到墙（只在 out_sides=0/1 生效，过墙后与 S5 不触发） |
 | S3 侧移过弯 | P0 | `e.fall` | stop_fold | S9 安全停机 | 侧移中摔倒，抢占最高优先级 |
 | S3 侧移过弯 | P0 | `e.estop` | stop_fold | S9 安全停机 | 侧移中急停 / 堵转 |
 | S3 侧移过弯 | P4 | `e.wall_lost` | end_side_out | S2 去程导航 | 近处这堵墙离开视野 → 恢复去程直行，记一次侧移完成 |

@@ -32,7 +32,7 @@ stateDiagram-v2
     S7 --> S8 : P3 DOCK_OK
 
     S0 --> S9 : P0 摔倒/急停（代表边）
-    S2 --> S9 : P6 超时
+    S2 --> S9 : P6 超时/无墙步数超限（仅墙前两段）
     S6 --> S9 : P6 超时
     S8 --> S0 : P0 RESET
     S9 --> S0 : P0 RESET

@@ -240,6 +240,32 @@ class TestRetryLimit(unittest.TestCase):
         self.assertEqual(len(steps), 24, "侧移应恰好执行到上限 24 步")
 
 
+class TestS2WallSearchGuard(unittest.TestCase):
+    def _run_without_wall(self, out_sides, steps):
+        clock = Clock()
+        fsm = FSM(now=clock, initial_state=S2, initial_loaded=True)
+        fsm.flags["out_sides"] = out_sides
+        sim = Sim(fsm, clock)
+        for _ in range(steps):
+            sim.step()
+        return fsm
+
+    def test_stops_before_wall1_when_wall_never_seen(self):
+        limit = P.S2_WALL_SEARCH_MAX_STEPS[0]
+        fsm = self._run_without_wall(0, limit + 1)
+        self.assertEqual(fsm.state, S9, "墙1前长时间没有 WALL_NEAR 必须安全停机")
+
+    def test_stops_before_wall2_when_wall_never_seen(self):
+        limit = P.S2_WALL_SEARCH_MAX_STEPS[1]
+        fsm = self._run_without_wall(1, limit + 1)
+        self.assertEqual(fsm.state, S9, "墙2前长时间没有 WALL_NEAR 必须安全停机")
+
+    def test_disabled_after_two_side_shifts(self):
+        limit = P.S2_WALL_SEARCH_MAX_STEPS[1]
+        fsm = self._run_without_wall(2, limit + 2)
+        self.assertEqual(fsm.state, S2, "两次侧移后去中转区没有墙是正常的，不能误入 S9")
+
+
 class TestTickAndTimer(unittest.TestCase):
     def test_tick_self_loop_keeps_state_timer(self):
         """TICK 是连续步进，不是重试：自环不能让状态超时永远失效。"""

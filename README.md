@@ -39,7 +39,7 @@ S2 看到中转码 1 → S5 放 A → S4 抓 B → S6 先对准返程朝向，�
 python main.py --demo     # 跑一遍完整的假任务：S0 → S8，打印每一次转移
 python main.py --check    # 转移表自检：孤立状态 / 非法出口 / 被屏蔽却写了行 / 安全转移漏覆盖……
 python main.py --table    # 从代码导出报告用的转移表到 docs/state_table.md
-python -m unittest discover -s tests -v   # 50 个离线用例
+python -m unittest discover -s tests -v   # 67 个离线用例
 ```
 
 新方案状态机逻辑（事件、优先级、转移表、TICK 超时、侧移重试）已经可以在电脑上验证。
@@ -150,7 +150,7 @@ aelos-moon-fsm/
 **超时/重试**
 
 - S1 抓 A：`TICK` 尝试上限 3 次；超时 60s。
-- S2 去程：`TICK` 连续直行；超时 120s（`TICK` 自环不重置计时）。
+- S2 去程：`TICK` 连续直行；超时 120s（`TICK` 自环不重置计时）。`out_sides=0/1` 时若连续前进超过 `S2_WALL_SEARCH_MAX_STEPS` 仍未见墙 → S9；两次侧移完成后（`out_sides=2`）去中转区看不到墙是正常的，不触发该保护；S5 放 A 也不受影响。
 - S3 侧移：最多 24 步（约 40/45cm÷2.6~2.7cm 的余量）；超时 120s。
 - S4 抓 B：重抓 3 次上限；超时 60s。
 - S5 放 A：重试 2 次；超时 25s（PLACE_SEQ 实测 16.66s + 确认）。

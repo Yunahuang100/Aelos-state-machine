@@ -178,3 +178,16 @@ def return_heading_ok(env: "Env") -> bool:
     """S6：1 号码 yaw 是否进入允许误差。"""
     err = return_heading_error(env)
     return err is not None and abs(err) <= P.RETURN_ALIGN_YAW_TOL_DEG
+
+
+def s2_wall_search_failed(env: "Env") -> bool:
+    """S2 墙前直行太久仍未看到墙的安全兜底。
+
+    只在 out_sides=0/1 时生效；out_sides>=2 时已经过完两堵墙、正在去中转区，
+    看不到墙是正常的，不能触发停机。S5 放 A 也不在 S2，不受此判断影响。
+    """
+    out_sides = int(env.flags.get("out_sides", 0))
+    if out_sides >= 2:
+        return False
+    limit = P.S2_WALL_SEARCH_MAX_STEPS.get(out_sides)
+    return limit is not None and env.retry >= int(limit)
