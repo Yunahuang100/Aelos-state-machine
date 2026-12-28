@@ -39,13 +39,28 @@ S2 看到中转码 1 → S5 放 A → S4 抓 B → S6 先对准返程朝向，�
 python main.py --demo     # 跑一遍完整的假任务：S0 → S8，打印每一次转移
 python main.py --check    # 转移表自检：孤立状态 / 非法出口 / 被屏蔽却写了行 / 安全转移漏覆盖……
 python main.py --table    # 从代码导出报告用的转移表到 docs/state_table.md
-python -m unittest discover -s tests -v   # 67 个离线用例
+python -m unittest discover -s tests -v   # 90 个离线用例
 ```
 
 新方案状态机逻辑（事件、优先级、转移表、TICK 超时、侧移重试）已经可以在电脑上验证。
 **完整真机主循环仍被缺项保护拦住**：C 的 `RETURN_ROUTE_SEQ` 还没有回填，S6 的 1 号码 yaw
 标定也未完成；B 的墙感知和部分感知/测试脚本已提交。`main.py` 会列出缺失项并拒绝启动，
 避免用未标定动作指挥真机。
+
+### 分段调试：抓 A 后走到中转区
+
+只验证 S1 抓 A 到 S5 中转区，不要求返程代码：
+
+```bash
+python3 main.py --to-transfer
+```
+
+- 从 S1 开始，机器人应在起点、朝东，A 在抓取位置前；
+- 先执行一次 A 靠近/抓取，动作完成后由人检查 A 是否夹紧；
+- 终端按 Enter 确认后继续；输入 `n` 回车会重试抓取；
+- 确认后进入 S2，走到 1 号码停距内进入 S5；
+- 到 S5 只停住，不执行放 A，也不进入返程；
+- 这个模式不依赖 B 的自动抓取确认，确认来自人工；完整任务仍需接入视觉 `GRASP_OK`。
 
 ### 分段调试：假定已经抓取 A，走到中转区
 
@@ -90,7 +105,7 @@ python host/web_dashboard.py --source live --robot 机器人IP --robot-port 8765
 
 ```text
 aelos-moon-fsm/
-├── main.py                 入口：--demo / --check / --table / --after-a / 真机主循环（有缺项保护）
+├── main.py                 入口：--demo / --check / --table / --after-a / --to-transfer / 真机主循环（有缺项保护）
 ├── mission/
 │   ├── state_defs.py       ★ 定义层：状态 / 事件 / 优先级 / 屏蔽矩阵 / 超时 / Env
 │   ├── fsm.py              ★ 逻辑层：TABLE 唯一事实源 + 引擎（一次 tick 只走一条）

@@ -20,7 +20,7 @@ from bridge.telemetry import build_snapshot
 from mission.fsm import FSM
 from mission.pose import PoseEstimator
 from mission.sim import FULL_MISSION, FALL_AND_RESET, GRASP_RETRY_EXHAUST, Clock, Sim
-from mission.state_defs import S2, S5, S9
+from mission.state_defs import S1, S2, S5, S9
 
 
 def run_demo():
@@ -61,20 +61,24 @@ def run_table():
     return export_state_table.main([])
 
 
-def run_real(after_a=False, host_link=False, host_port=8765, telemetry_log=None):
+def run_real(after_a=False, to_transfer=False, host_link=False, host_port=8765,
+             telemetry_log=None):
     """真机主循环骨架。
 
     after_a=True 是分段调试入口：假定机器人已经抓住 A，直接从 S2 去程导航开始，
     只检查到中转区的必需项（B 的墙感知、相机和 A 码读取），到 S5 后不执行放 A，
     交给人工接管。正常任务仍从 S0 启动，缺项保护保持原样。
+
+    to_transfer=True 是抓 A 到中转区的分段入口：从 S1 开始执行 A 靠近/抓取，
+    抓完由人工按 Enter 确认夹紧后进入 S2，到 S5 停止；不执行放 A，也不进入返程。
     host_link=True 时开放 TCP 状态服务；telemetry_log 可独立写 JSONL 供回放。
     """
     import rospy
     rospy.init_node("aelos_fsm", anonymous=True)
 
     from arm import DryRunArm
-    from arm.grasp import (A_APPROACH_SEQ, B_APPROACH_SEQ, RETURN_PREP_SEQ,
-                           RETURN_ROUTE_SEQ)
+    from arm.grasp import (A_APPROACH_SEQ, B_APPROACH_SEQ, GRASP_SEQ,
+                           RETURN_PREP_SEQ, RETURN_ROUTE_SEQ)
 
     real_arm = True
     try:
@@ -97,14 +101,19 @@ def run_real(after_a=False, host_link=False, host_port=8765, telemetry_log=None)
         WallDetector = None
         missing.append("B：perception/wall.py（WALL_NEAR / WALL_LOST）")
 
-    if after_a:
-        # 分段调试：跳过抓A/放A/返程，只检查去程导航必需的感知和真机动作层。
+    debug_outbound = after_a or to_transfer
+    if debug_outbound:
+        # 分段调试：跳过返程，只检查去程导航必需的感知和真机动作层。
         if Camera is None or not hasattr(Camera, "read_head"):
             missing.append("B：perception/camera.py 缺少头部相机读取 read_head()")
         if WallDetector is None or not hasattr(WallDetector, "set_lost_ratio"):
             missing.append("B：perception/wall.py 缺少按侧移阶段切换 WALL_LOST 阈值的接口")
         if not real_arm:
             missing.append("真机动作层：arm/ros_arm.py 未加载，不能执行真实行走")
+        if to_transfer and not A_APPROACH_SEQ:
+            missing.append("C：arm/grasp.py 的 A_APPROACH_SEQ（出舱到 A 前）")
+        if to_transfer and not GRASP_SEQ:
+            missing.append("C：arm/grasp.py 的 GRASP_SEQ（抓 A 动作）")
     else:
         if not A_APPROACH_SEQ:
             missing.append("C：arm/grasp.py 的 A_APPROACH_SEQ（出舱到 A 前）")
@@ -120,8 +129,8 @@ def run_real(after_a=False, host_link=False, host_port=8765, telemetry_log=None)
         print("直接跑会让状态机停在 S1/S2 或按空序列等待，不能当作联调成功。")
         for item in missing:
             print("  - " + item)
-        if after_a:
-            print("本次是 --after-a 去程调试；先补 B 的感知/相机和真机动作层。")
+        if debug_outbound:
+            print("本次是去程分段调试；先补 B 的感知/相机和真机动作层。")
         else:
             print("请先运行 python main.py --check / --demo；B、C 提交后再接真机。")
         return 2
@@ -130,6 +139,10 @@ def run_real(after_a=False, host_link=False, host_port=8765, telemetry_log=None)
     if after_a:
         # 假定已经抓到 A：跳过 S0/S1，直接进入 S2；到达 S5 后由本脚本人工接管。
         fsm = FSM(arm=arm, initial_state=S2, initial_loaded=True)
+        fsm.flags["stop_at_transfer"] = True
+    elif to_transfer:
+        # 从 S1 开始：执行一次 A 靠近/抓取，抓完由人工确认后再继续去程。
+        fsm = FSM(arm=arm, initial_state=S1, initial_loaded=False)
         fsm.flags["stop_at_transfer"] = True
     else:
         fsm = FSM(arm=arm)
@@ -145,6 +158,13 @@ def run_real(after_a=False, host_link=False, host_port=8765, telemetry_log=None)
         else:
             print("非交互终端，2 秒后自动开始。")
             time.sleep(2.0)
+    elif to_transfer:
+        print("调试模式：从 S1 抓 A 开始，抓完人工确认后走到中转区；到 S5 不执行放 A，也不返程。")
+        print("机器人应在起点、朝东、A 在抓取位置前，周围安全。")
+        if not sys.stdin.isatty():
+            print("--to-transfer 需要交互终端，用来人工确认 A 是否夹紧；请在终端里运行。")
+            return 2
+        input("确认机器人位置安全后按 Enter 开始 A 靠近/抓取...")
     else:
         print("进入主循环（Ctrl+C 退出）。在营内等起点码 5，确认后启动并出舱抓 A。")
 
@@ -162,6 +182,7 @@ def run_real(after_a=False, host_link=False, host_port=8765, telemetry_log=None)
     host_estop = False
     last_row = None
     last_env = None
+    to_transfer_confirmed = False
     seq = 0
     last_status = 0.0
 
@@ -193,6 +214,9 @@ def run_real(after_a=False, host_link=False, host_port=8765, telemetry_log=None)
             env = fsm_env(ts, ws)
             if host_estop:
                 env.estop = True
+            if to_transfer and to_transfer_confirmed and fsm.state == S1 and not fsm.loaded:
+                # 调试用人工确认；仅在 S1 且尚未载样时生效，进入 S2 后自动失效。
+                env.grasp_ok = True
 
             if not paused:
                 row = fsm.tick(env)
@@ -200,17 +224,26 @@ def run_real(after_a=False, host_link=False, host_port=8765, telemetry_log=None)
                     last_row = row
                     pose.update(row, fsm)
                 last_env = env
+                if (to_transfer and not to_transfer_confirmed and row is not None
+                        and row.action == "begin_grasp_a"):
+                    print("\nS1 的 A 靠近/抓取动作已执行。")
+                    answer = input("确认 A 已夹紧后按 Enter 继续；未夹紧输入 n 回车，下次重试...").strip().lower()
+                    if answer != "n":
+                        to_transfer_confirmed = True
+                    else:
+                        print("未确认夹紧：下一轮重试 GRASP_SEQ（最多 3 次）。")
 
             if link is not None:
                 snap_env = env if not paused or last_env is None else last_env
                 seq += 1
                 link.publish(build_snapshot(
                     fsm, snap_env, ts, ws, wall, pose.snapshot(),
-                    mode="after-a" if after_a else "mission",
+                    mode=("after-a" if after_a else
+                          ("to-transfer" if to_transfer else "mission")),
                     paused=paused, last_row=last_row, seq=seq,
                 ))
 
-            if after_a:
+            if debug_outbound:
                 now = time.monotonic()
                 if now - last_status >= 1.0:
                     print("  [去程] S%d wall=%.3f near=%s lost=%s tag=%s dist=%.2f" % (
@@ -223,7 +256,7 @@ def run_real(after_a=False, host_link=False, host_port=8765, telemetry_log=None)
                     ))
                     last_status = now
 
-            if after_a and fsm.state in (S5, S9):
+            if debug_outbound and fsm.state in (S5, S9):
                 if link is not None:
                     time.sleep(0.3)  # 给状态服务一点时间发最后一条快照
                 print("-" * 60)
@@ -276,6 +309,8 @@ def main(argv=None):
     parser.add_argument("--fail", action="store_true", help="离线演示：抓取重试到顶进 S9")
     parser.add_argument("--after-a", action="store_true",
                         help="真机分段调试：假定已抓 A，从 S2 去程导航到中转区后人工接管")
+    parser.add_argument("--to-transfer", action="store_true",
+                        help="真机分段调试：从 S1 抓 A，人工确认夹紧后走到中转区 S5 停止")
     parser.add_argument("--host-link", action="store_true",
                         help="开放 TCP 状态服务给 PC 上位机（默认端口 8765）")
     parser.add_argument("--host-port", type=int, default=8765,
@@ -283,6 +318,8 @@ def main(argv=None):
     parser.add_argument("--telemetry-log", default=None,
                         help="把状态快照写成 JSONL 文件，供上位机回放")
     args = parser.parse_args(argv)
+    if args.after_a and args.to_transfer:
+        parser.error("--after-a 和 --to-transfer 只能选一个")
 
     if args.demo:
         return run_demo()
@@ -294,8 +331,9 @@ def main(argv=None):
         return run_check()
     if args.table:
         return run_table()
-    return run_real(after_a=args.after_a, host_link=args.host_link,
-                    host_port=args.host_port, telemetry_log=args.telemetry_log)
+    return run_real(after_a=args.after_a, to_transfer=args.to_transfer,
+                    host_link=args.host_link, host_port=args.host_port,
+                    telemetry_log=args.telemetry_log)
 
 
 if __name__ == "__main__":

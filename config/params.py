@@ -30,6 +30,17 @@ RETURN_ALIGN_YAW_TOL_DEG = 3.0        # 目标容差；B 实测后调整
 TURN_LEFT_INCREASES_YAW = True        # 占位：左转时 yaw 增大则为 True
 RETURN_ALIGN_CALIBRATED = False       # 标定完成后改成 True
 
+# 航向保持（磁力计/IMU）初试参数；和上面的 S6 码 yaw 容差是两套东西。
+# 先试：偏到 10° 才开始纠偏，修到 3° 以内停；滞回避免反复抖。
+HEADING_CORRECT_THRESHOLD_DEG = 10.0  # 超过此值才开始小步修正
+HEADING_STOP_TOL_DEG = 3.0            # 修正到不超过此值停止
+HEADING_MAX_CORRECTIONS = 4           # 一次纠偏最多连续转几次；转不回来就停
+
+# 我们自己的磁力计读取封装使用机器人原有接口（不 import g1bao/test_mag_*）。
+# 新机器人实测 /sensor_info；旧机器人若接口不同，在 perception/compass.py 扩展。
+MAG_TOPIC = "/sensor_info"
+MAG_STALE_TIMEOUT_S = 1.5
+
 DOCK_DIST_M = 0.05           # 对接成功判定（或有充电信号时以信号为准）
 TAG_CONFIRM_FRAMES = 2       # 连续 N 帧识别结果一致才采信（防污损、反光误判）
 REALIGN_MAX_ROUNDS = 8       # 单次对接最多迭代几轮对准
