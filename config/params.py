@@ -5,6 +5,13 @@
 2026-12-21 定稿：只用两个码 —— ID5（基地起点/返程）和 ID1（中转区放 A 取 B）。
 """
 
+import os
+
+# 机器人动作库档位：standard = 旧机器人标准 Actionlib；g1bao = 新机器人自定义动作。
+# 通过环境变量选择，默认不影响旧机器人：
+#   AELOS_ACTION_PROFILE=g1bao python3 main.py --to-transfer
+ACTION_PROFILE = os.environ.get("AELOS_ACTION_PROFILE", "standard").strip().lower()
+
 # ---------------- 视觉 ----------------
 
 MARKER_SIZE_M = 0.044        # 打印出来的码边长（米）。换成别的尺寸必须改这里！
@@ -35,6 +42,13 @@ RETURN_ALIGN_CALIBRATED = False       # 标定完成后改成 True
 HEADING_CORRECT_THRESHOLD_DEG = 10.0  # 超过此值才开始小步修正
 HEADING_STOP_TOL_DEG = 3.0            # 修正到不超过此值停止
 HEADING_MAX_CORRECTIONS = 4           # 一次纠偏最多连续转几次；转不回来就停
+
+# 航向保持的独立开关：不依赖 AELOS_ACTION_PROFILE，默认关闭。
+# 命令行 --heading-hold 或环境变量 AELOS_HEADING_HOLD=1 均可启用；
+# 旧机器人验证磁力计和标准转向动作后也能使用。
+HEADING_HOLD_ENABLED = os.environ.get("AELOS_HEADING_HOLD", "").strip().lower() in (
+    "1", "true", "yes", "on",
+)
 
 # 我们自己的磁力计读取封装使用机器人原有接口（不 import g1bao/test_mag_*）。
 # 新机器人实测 /sensor_info；旧机器人若接口不同，在 perception/compass.py 扩展。
@@ -95,6 +109,22 @@ WALL_LOST_RATIO_2 = 0.13     # 第 2 次侧移（右，Box_move_right）停：fu
 WALL_LOST_FRAMES = 3         # 连续 N 帧确认（≈0.1s @30fps）；实测噪声 σ=0.003 / 0.0002
 # 不能判 ratio == 0：过墙后 ratio 仍有 0.20~0.37；lower≈1、touch 全程=1（饱和）
 # 备注：FastForward1s 速度快、不稳；BoxForward1s 较稳但起手抬臂、行走右偏。
+
+# 新机器人 g1bao 临时墙标定（2026-12-29 实测）：
+#   墙1前远处 full≈0.209；侧移点 full≈0.39；墙1左移后 full≈0.21；
+#   原 lost 0.18 永远等不到，帧数 3 在“每个动作只采一帧”下也偏慢。
+#   wall2 的数值尚未单独测，先沿用同组候选，测试到墙2时根据日志修正。
+if ACTION_PROFILE == "g1bao":
+    WALL_NEAR_RATIO = 0.30
+    WALL_NEAR_RATIO_2 = 0.30
+    WALL_LOST_RATIO = 0.25
+    WALL_LOST_RATIO_2 = 0.25
+    WALL_LOST_FRAMES = 2
+    # 2026-12-29 新机器人现场暂设：当前值按磁力计变化方向设定；
+    # 机器人实际以自身视角持续左偏，转向物理方向与 mag 正负仍待满电后复核。
+    TURN_LEFT_INCREASES_YAW = False
+    # 新机器人单次小转向约 2°~4°，4 次不够；按 10 次给出余量。
+    HEADING_MAX_CORRECTIONS = 10
 
 # ② 侧移约 40.25cm、④ 侧移约 45.25cm；Box_move_left 实测步幅约 2.6~2.7cm/次。
 # 24 步是给视觉判据留余量的结构上限，不是最终标定值；C 实测单步耗时后回填相关超时。

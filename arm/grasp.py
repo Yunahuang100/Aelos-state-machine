@@ -7,6 +7,8 @@
 `文档/Actionlib动作名对照表.md`（226 条）核对；拼错时 base_action.action() 会返回 False。
 """
 
+from config import params as P
+
 # 语义名 -> (底层动作名, 默认次数, 实测耗时秒 or None, 备注)
 # 2026-12-19 真机 tryact 实测（无负载、单动作）：
 # GrabCube1 11.28 / LiftCube 2.44 / LiftCubeUp 2.41 / PutCubeDown 6.46 /
@@ -42,10 +44,30 @@ ACTION_LIB = {
     "fold_arm": ("Stand", 1, 0.350, "收臂站立（停机用）· 12-21实测"),
 }
 
+# 新机器人（自定义 g1bao 动作库）的语义 -> 底层动作覆盖表。
+# 只覆盖本轮抓 A / 去程需要的动作；旧机器人默认 standard，不使用这些名字。
+# 名称来自新机器人原程序 ACTION 字典，已实测 Forwalk 与 grab_box 能执行。
+G1BAO_ACTIONS = {
+    "forward_1s": ("Forwalk0111_0_单块修正", 1, None, "新机器人空载前进"),
+    "box_forward_1s": ("2BoxForward1s11_0_单块修正", 1, None, "新机器人抱箱前进"),
+    "box_side_left": ("2BoxLeft11_0_单块修正", 1, None, "新机器人抱箱左移"),
+    "box_side_right": ("2BoxRight11_0_单块修正", 1, None, "新机器人抱箱右移"),
+    "grab_a_custom": ("抱方块new_原版第七帧先回正_试验4", 1, None, "新机器人完整抓取方块动作"),
+    "box_turn_left_small": ("2boxTurnL1_test_m111_0_单块修正", 1, None, "新机器人抱箱左转（单次约-4°，连续纠偏不累积，待换）"),
+    "box_turn_right_small": ("2BoxTurnR111_0_单块修正", 1, None, "新机器人抱箱右转（单次约+2°）"),
+}
+
+if getattr(P, "ACTION_PROFILE", "standard") == "g1bao":
+    ACTION_LIB = dict(ACTION_LIB)
+    ACTION_LIB.update(G1BAO_ACTIONS)
+
 # 抓取序列：S4 进入时按顺序执行（begin_grasp / place_a_then_grasp_b）
 # 注意：S4 的超时 TIMEOUT_S[S4] 必须覆盖本序列的实测总耗时（当前 16.13s）
 # 以及进入 S4 时可能先执行的转向/靠近动作，否则动作没做完就 regrasp。
 GRASP_SEQ = ["grab_slow", "lift", "lift_up"]
+if getattr(P, "ACTION_PROFILE", "standard") == "g1bao":
+    # 新机器人 grab_box 已是完整抓取+抱起动作，不能再叠加标准 lift。
+    GRASP_SEQ = ["grab_a_custom"]
 
 # 放置序列：S5 进入时按顺序执行（begin_place）
 PLACE_SEQ = ["forward_1s", "put_down", "back_1s"]

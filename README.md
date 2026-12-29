@@ -55,6 +55,25 @@ python -m unittest discover -s tests -v   # 90 个离线用例
 python3 main.py --to-transfer
 ```
 
+新机器人（自定义 g1bao 动作库，动作名与旧机器人不同）：
+
+```bash
+AELOS_ACTION_PROFILE=g1bao python3 main.py --to-transfer
+```
+
+需要航向保持时，独立加开关（默认关闭）：
+
+```bash
+AELOS_ACTION_PROFILE=g1bao python3 main.py --to-transfer --heading-hold
+# 或
+AELOS_ACTION_PROFILE=g1bao AELOS_HEADING_HOLD=1 python3 main.py --to-transfer
+```
+
+- 默认 `standard` 保持旧机器人的标准动作名不变；
+- `g1bao` 档位把空载前进、抱箱前进/侧移、抓方块动作映射到新机器人的自定义动作名；
+- 新机器人使用该档位时，抓方块走完整 `grab_box` 动作，不再叠加标准 `lift`/`lift_up`；
+- 磁力计航向保持由独立开关控制，不再绑定 `g1bao`：默认关闭；`--heading-hold` 或 `AELOS_HEADING_HOLD=1` 启用。启用后进入 S2 时把当前航向锁定为朝东目标，纠偏动作不增加 S2 的前进 retry。当前 m111/m311 等小转向动作连续执行不累积，航向闭环尚未验证通过；10°/3° 阈值也偏理想，后续需要先解决稳定转向动作或更直的前进动作，再改成宽松的航向走廊控制。
+
 - 从 S1 开始，机器人应在起点、朝东，A 在抓取位置前；
 - 先执行一次 A 靠近/抓取，动作完成后由人检查 A 是否夹紧；
 - 终端按 Enter 确认后继续；输入 `n` 回车会重试抓取；
@@ -69,10 +88,13 @@ python3 main.py --to-transfer
 ```bash
 # 机器人需在起点、朝东，A 已夹紧；运行中按提示确认后再开始
 python3 main.py --after-a
+
+# 需要磁力计航向保持时：
+python3 main.py --after-a --heading-hold
 ```
 
 - 状态机直接从 S2 开始，`loaded=True`；
-- 使用 B 的头部相机墙判据，阈值按抱箱姿势和阶段切换：墙1前 near 0.30、墙2前 near 0.20（临时）、第 1 次 lost 0.18、第 2 次 lost 0.13；
+- 使用 B 的头部相机墙判据，阈值按抱箱姿势和阶段切换；`standard` 档位仍是墙1前 near 0.30、墙2前 near 0.20（临时）、第 1 次 lost 0.18、第 2 次 lost 0.13；`g1bao` 档位使用新机器人临时值：墙1/墙2 near 0.30、lost 0.25、确认 2 帧；
 - 到 1 号码停距内进入 S5，但**不执行放 A**，脚本立即结束，由人工接管；
 - 该模式跳过 S0/S1，不走起点码 5 和抓 A 流程；只用于去程分段调试。
 

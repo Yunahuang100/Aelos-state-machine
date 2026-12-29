@@ -18,9 +18,11 @@ from config import params as P
 from bridge.host_link import HostLink
 from bridge.telemetry import build_snapshot
 from mission.fsm import FSM
+from mission.heading import HeadingHold
 from mission.pose import PoseEstimator
 from mission.sim import FULL_MISSION, FALL_AND_RESET, GRASP_RETRY_EXHAUST, Clock, Sim
-from mission.state_defs import S1, S2, S5, S9
+from mission.state_defs import S1, S2, S3, S5, S9
+from perception.compass import RosCompass
 
 
 def run_demo():
@@ -61,8 +63,51 @@ def run_table():
     return export_state_table.main([])
 
 
-def run_real(after_a=False, to_transfer=False, host_link=False, host_port=8765,
-             telemetry_log=None):
+def _wait_compass(compass, after=None, timeout=2.0):
+    """等待一条有效磁力计样本；after 用于只接受动作后的新帧。"""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        sample = compass.latest()
+        if sample is not None and (after is None or sample.received_at > after):
+            return sample
+        time.sleep(0.03)
+    return None
+
+
+def _correct_heading(arm, compass, hold):
+    """纠偏到 hold 的目标内；返回 True 表示达到次数上限仍未回正。
+
+    这是主循环里的低层航向保持，不改变 FSM 状态，也不消耗 S2 的前进 retry。
+    """
+    sample = _wait_compass(compass, timeout=1.0)
+    if sample is None:
+        return False
+    direction = hold.update(sample.heading)
+    while direction is not None:
+        action = "box_turn_left_small" if direction == "left" else "box_turn_right_small"
+        previous = sample.received_at
+        print("  [航向] 当前 %.1f° / 目标 %.1f°，执行 %s" %
+              (sample.heading, hold.target, action), flush=True)
+        arm.do(action)
+        # 转向动作只有零点几秒，磁力计 2.5Hz；等动作停稳后再取新样本，
+        # 否则会把动作过程中的旧航向当成结果，造成来回过冲。
+        time.sleep(0.5)
+        settled_at = time.monotonic()
+        sample = _wait_compass(compass, after=settled_at, timeout=1.5)
+        if sample is None:
+            print("  [航向] 动作后没有新磁力计样本，停止本次纠偏", flush=True)
+            return False
+        direction = hold.update(sample.heading)
+        if hold.failed:
+            print("  [航向] 连续修正达到上限，仍未回到目标", flush=True)
+            return True
+    if hold.failed:
+        return True
+    return False
+
+
+def run_real(after_a=False, to_transfer=False, heading_hold=False, host_link=False,
+             host_port=8765, telemetry_log=None):
     """真机主循环骨架。
 
     after_a=True 是分段调试入口：假定机器人已经抓住 A，直接从 S2 去程导航开始，
@@ -71,6 +116,8 @@ def run_real(after_a=False, to_transfer=False, host_link=False, host_port=8765,
 
     to_transfer=True 是抓 A 到中转区的分段入口：从 S1 开始执行 A 靠近/抓取，
     抓完由人工按 Enter 确认夹紧后进入 S2，到 S5 停止；不执行放 A，也不进入返程。
+    heading_hold=True 或环境变量 AELOS_HEADING_HOLD=1 启用磁力计航向保持；
+    该开关独立于 AELOS_ACTION_PROFILE，默认关闭。
     host_link=True 时开放 TCP 状态服务；telemetry_log 可独立写 JSONL 供回放。
     """
     import rospy
@@ -178,6 +225,18 @@ def run_real(after_a=False, to_transfer=False, host_link=False, host_port=8765,
             print("[上位机] 状态服务启动失败：%s" % exc)
             return 2
 
+    heading_compass = None
+    heading_controller = None
+    heading_enabled = (bool(heading_hold)
+                       or bool(getattr(P, "HEADING_HOLD_ENABLED", False)))
+    if heading_enabled:
+        heading_compass = RosCompass()
+        if heading_compass.start():
+            print("[航向] 磁力计接口已启动，进入 S2 时锁定朝东目标", flush=True)
+        else:
+            print("[航向] 磁力计不可用：%s" % heading_compass.error, flush=True)
+            heading_compass = None
+
     paused = False
     host_estop = False
     last_row = None
@@ -217,6 +276,23 @@ def run_real(after_a=False, to_transfer=False, host_link=False, host_port=8765,
             if to_transfer and to_transfer_confirmed and fsm.state == S1 and not fsm.loaded:
                 # 调试用人工确认；仅在 S1 且尚未载样时生效，进入 S2 后自动失效。
                 env.grasp_ok = True
+
+            # 新机器人：进入 S2 时把当前磁航向记作“朝东目标”，之后在 S2/S3
+            # 每次前进前闭环纠偏。纠偏不调用 fsm.tick，因此不消耗 S2 的 retry。
+            if heading_compass is not None and fsm.state == S2 and heading_controller is None:
+                sample = _wait_compass(heading_compass, timeout=2.0)
+                if sample is not None:
+                    heading_controller = HeadingHold(
+                        target=sample.heading,
+                        left_increases_yaw=P.TURN_LEFT_INCREASES_YAW,
+                    )
+                    print("[航向] 目标 yaw=%.1f°（进入 S2 时锁定）" %
+                          heading_controller.target, flush=True)
+            if (heading_compass is not None and heading_controller is not None
+                    and fsm.state in (S2, S3) and not paused and not host_estop):
+                if _correct_heading(arm, heading_compass, heading_controller):
+                    print("[航向] 纠偏失败，转安全停机", flush=True)
+                    env.estop = True
 
             if not paused:
                 row = fsm.tick(env)
@@ -270,6 +346,8 @@ def run_real(after_a=False, to_transfer=False, host_link=False, host_port=8765,
         print("\n已停止主循环。")
         return 0
     finally:
+        if heading_compass is not None:
+            heading_compass.stop()
         if link is not None:
             link.close()
 
@@ -313,6 +391,8 @@ def main(argv=None):
                         help="真机分段调试：从 S1 抓 A，人工确认夹紧后走到中转区 S5 停止")
     parser.add_argument("--host-link", action="store_true",
                         help="开放 TCP 状态服务给 PC 上位机（默认端口 8765）")
+    parser.add_argument("--heading-hold", action="store_true",
+                        help="启用磁力计航向保持（独立开关；默认关闭，也可用 AELOS_HEADING_HOLD=1）")
     parser.add_argument("--host-port", type=int, default=8765,
                         help="上位机状态服务端口（默认 8765）")
     parser.add_argument("--telemetry-log", default=None,
@@ -332,6 +412,7 @@ def main(argv=None):
     if args.table:
         return run_table()
     return run_real(after_a=args.after_a, to_transfer=args.to_transfer,
+                    heading_hold=args.heading_hold,
                     host_link=args.host_link, host_port=args.host_port,
                     telemetry_log=args.telemetry_log)
 
